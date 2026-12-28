@@ -31,11 +31,17 @@ struct ConversationView: View {
         GeometryReader { geo in
             let wide = geo.size.width >= 730 && geo.size.width > geo.size.height && !size.isAccessibilitySize
             let margin: CGFloat = geo.size.width >= 650 ? 32 : 19
+            // A portrait display can reserve a whole edge for status items
+            // clustered at the top. Keep the camera clear in the header only.
+            let side = geo.size.height > geo.size.width ? geo.safeAreaInsets.trailing : 0
+            let pinHeader = side > 0 && !expanded
+            let headerHeight: CGFloat = pinHeader ? 56 : 0
+            let contentWidth = geo.size.width + side - 2 * margin
             ScrollView {
                 VStack(spacing: 12) {
-                    if !expanded { header }
+                    if !expanded && !pinHeader { header }
                     if expanded {
-                        stage(height: max(185, geo.size.height - 100))
+                        stage(height: max(185, geo.size.height - 82), controlInset: side)
                         playback
                     } else if wide {
                         HStack(spacing: 28) {
@@ -52,7 +58,7 @@ struct ConversationView: View {
                     } else {
                         transcript
                         VStack(spacing: 8) {
-                            stage(height: max(190, min(geo.size.height - 405, geo.size.width - 2 * margin, 620)))
+                            stage(height: max(190, min(geo.size.height - 405, contentWidth, 620)))
                             playback
                         }
                         buttons
@@ -60,9 +66,17 @@ struct ConversationView: View {
                 }
                 .frame(maxWidth: expanded ? .infinity : (wide ? 1120 : 660))
                 .padding(.horizontal, margin).padding(.vertical, 12)
-                .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .center)
+                .frame(maxWidth: .infinity, minHeight: geo.size.height - headerHeight, alignment: .center)
             }
             .scrollBounceBehavior(.basedOnSize)
+            .padding(.top, headerHeight)
+            .overlay(alignment: .top) {
+                if pinHeader { header.padding(.horizontal, margin).padding(.top, 12).padding(.trailing, side) }
+            }
+            .ignoresSafeArea(.container, edges: side > 0 ? .trailing : [])
+            #if os(iOS)
+            .statusBarHidden(side > 0)
+            #endif
         }
         .background(LinearGradient(colors: [Color(rgb: 0xF6F4FF), Palette.paper],
                                    startPoint: .top, endPoint: .bottom).ignoresSafeArea())
@@ -177,7 +191,7 @@ struct ConversationView: View {
         }
     }
 
-    private func stage(height: CGFloat) -> some View {
+    private func stage(height: CGFloat, controlInset: CGFloat = 0) -> some View {
         ZStack(alignment: .bottom) {
             LinearGradient(colors: [Color(rgb: 0xE1D9FF), Color(rgb: 0xF0EBFF)],
                            startPoint: .top, endPoint: .bottom)
@@ -195,7 +209,7 @@ struct ConversationView: View {
             CircleControl(icon: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                           name: expanded ? "Shrink player" : "Expand player") {
                 withAnimation(reduced ? nil : .easeInOut(duration: 0.2)) { expanded.toggle() }
-            }.padding(9)
+            }.padding(9).padding(.trailing, controlInset)
         }
     }
 
