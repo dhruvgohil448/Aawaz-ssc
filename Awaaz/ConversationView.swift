@@ -14,7 +14,9 @@ struct ConversationView: View {
     @StateObject private var audio = ReadAloud()
     @State private var language = "en"
     @State private var hasVoice = true
-    @AppStorage("readSentences") private var readSentences = false
+    @AppStorage("readSentences") private var readSentences = true
+    @State private var recording: Data?
+    @State private var startAfterDismiss = false
     @State private var phrase = Phrase.all[0]
     @State private var sentence = Phrase.all[0].text
     @State private var source = "English"
@@ -66,6 +68,10 @@ struct ConversationView: View {
                                    startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .sheet(item: $dialog, onDismiss: {
             if returnToIntro { restart() }
+            else if startAfterDismiss {
+                startAfterDismiss = false
+                if phase == .active && !reduced { playFromStart() }
+            }
         }) { item in
             Group {
                 if item == .reply {
@@ -196,13 +202,20 @@ struct ConversationView: View {
     private var playback: some View {
         HStack(spacing: 10) {
             Button {
-                if progress >= 1 { progress = 0 }
-                playing.toggle()
+                if playing {
+                    playing = false
+                    audio.pause()
+                } else if progress == 0 || progress >= 1 {
+                    playFromStart()
+                } else {
+                    playing = true
+                    audio.resume()
+                }
             } label: {
                 Image(systemName: playing ? "pause.fill" : (progress >= 1 ? "arrow.counterclockwise" : "play.fill"))
                     .font(.headline).frame(width: 46, height: 46).background(Palette.lilac, in: Circle())
             }.accessibilityLabel(playing ? "Pause" : (progress >= 1 ? "Replay" : "Play"))
-            Slider(value: Binding(get: { progress }, set: { playing = false; progress = $0 }), in: 0...1)
+            Slider(value: Binding(get: { progress }, set: { playing = false; audio.stop(); progress = $0 }), in: 0...1)
                 .accessibilityLabel("Playback position")
                 .accessibilityValue("\(Int(progress * 100)) percent")
             let remaining = Int(ceil(phrase.duration * (1 - progress)))
@@ -221,7 +234,21 @@ struct ConversationView: View {
     }
 
     private var canReadOriginal: Bool {
-        hasVoice || (languages.online != nil && OnlineLanguages.voices.contains(language))
+        recording != nil || hasVoice || (languages.online != nil && OnlineLanguages.voices.contains(language))
+    }
+
+    private func readSentence() {
+        if canReadOriginal {
+            audio.speak(sentence, code: language, online: languages.online, slow: speed < 1, recording: recording)
+        } else {
+            audio.speak(phrase.text, code: "en", online: nil, slow: speed < 1)
+        }
+    }
+
+    private func playFromStart() {
+        progress = 0
+        playing = true
+        if readSentences { readSentence() }
     }
 
     private var buttons: some View {
@@ -237,23 +264,20 @@ struct ConversationView: View {
             HStack {
                 Button {
                     if audio.active { audio.stop() }
-                    else if canReadOriginal { audio.speak(sentence, code:language, online:languages.online, slow:speed < 1) }
-                    else { audio.speak(phrase.text, code:"en", online:nil, slow:speed < 1) }
+                    else { readSentence() }
                 } label: {
                     Label(audio.active ? "Stop" : (canReadOriginal ? "Listen" : "Listen in English"), systemImage: audio.active ? "stop.fill" : "speaker.wave.2")
                         .font(.headline).foregroundStyle(Palette.violet).frame(minHeight: 40)
                 }
                 Spacer()
-                if canReadOriginal {
-                    Toggle("Auto-read", isOn:$readSentences).toggleStyle(.switch).fixedSize()
-                        .onChange(of: readSentences) { _, on in
-                            if on { audio.speak(sentence, code:language, online:languages.online, slow:speed < 1) }
-                            else { audio.stop() }
-                        }
-                }
+                Toggle("Auto-read", isOn: $readSentences).toggleStyle(.switch).fixedSize()
+                    .onChange(of: readSentences) { _, on in
+                        if on && playing { readSentence() }
+                        else if !on { audio.stop() }
+                    }
             }
             if !canReadOriginal {
-                Text("No matching voice for " + Languages.name(language) + ".")
+                Text("Using English because there’s no matching voice for " + Languages.name(language) + ".")
                     .font(.caption).foregroundStyle(Palette.subtle)
             }
             if !audio.status.isEmpty {
@@ -272,16 +296,16 @@ struct ConversationView: View {
         dialog = item
     }
 
-    private func accept(_ phrase: Phrase, _ words: String, _ source: String, _ language: String) {
+    private func accept(_ phrase: Phrase, _ words: String, _ source: String, _ language: String, _ recording: Data?) {
         self.phrase = phrase
         self.sentence = words
         self.source = source
         self.language = language
         hasVoice = ReadAloud.voice(language) != nil
-        if readSentences && canReadOriginal { audio.speak(words, code:language, online:languages.online, slow:speed < 1) }
+        self.recording = recording
         progress = 0
+        startAfterDismiss = true
         dialog = nil
-        playing = !reduced
     }
 }
 

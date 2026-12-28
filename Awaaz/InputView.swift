@@ -11,11 +11,11 @@ struct InputView: View {
     @State private var mode: Mode
     @State private var draft: String
     @State private var example = ""
-    let submit: (Phrase, String, String, String) -> Void
+    let submit: (Phrase, String, String, String, Data?) -> Void
     let restart: () -> Void
 
     init(initial: Mode, sentence: String,
-         submit: @escaping (Phrase, String, String, String) -> Void, restart: @escaping () -> Void) {
+         submit: @escaping (Phrase, String, String, String, Data?) -> Void, restart: @escaping () -> Void) {
         _mode = State(initialValue: initial == .speech && Media.isSimulator ? .demo : initial)
         _draft = State(initialValue: sentence)
         self.submit = submit
@@ -69,7 +69,7 @@ struct InputView: View {
                     }
                 }
                 do { try await Task.sleep(nanoseconds: 840_000_000) } catch { return }
-                if !Task.isCancelled { submit(sample, sample.text, "Voice demo", "en") }
+                if !Task.isCancelled { submit(sample, sample.text, "Voice demo", "en", nil) }
             }
         }
         .onChange(of: voice.state) { _, state in
@@ -101,7 +101,7 @@ struct InputView: View {
             }
             Text("Play a sample").font(.headline)
             ChoiceGrid(choices: Phrase.all.map(\.text)) { value in
-                if let phrase = Phrase.translate(value) { submit(phrase, value, "English", "en") }
+                if let phrase = Phrase.translate(value) { submit(phrase, value, "English", "en", nil) }
             }
             Button("Try voice demo") { mode = .demo }.buttonStyle(ActionStyle(filled: false))
             Button("View introduction", action: restart).buttonStyle(ActionStyle(filled: false))
@@ -110,7 +110,7 @@ struct InputView: View {
 
     private func present(_ original: String, _ english: String, _ code: String, _ origin: String) {
         guard let phrase = Phrase.translate(english) else { problem = "Enter words to sign."; return }
-        submit(phrase, original, origin, code)
+        submit(phrase, original, origin, code, origin == "Detected speech" ? voice.recognized?.recording : nil)
     }
 
     private func translate(_ text: String, code: String, english: String? = nil, origin: String) {

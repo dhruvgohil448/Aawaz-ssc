@@ -113,3 +113,20 @@ for tick in 0...Int(sequence.duration*60) {
 print("Continuous playback at 60 Hz. Largest joint step",maxTravel)
 precondition(Languages.detect("મારું નામ રિયા છે") == "gu")
 precondition(Languages.local("मेरा नाम रिया है",code:"hi")?.hasPrefix("My name is ") == true)
+
+let repeated = String(repeating: "నిని", count: 25) + "న"
+precondition(!Languages.acceptsSpeech(repeated, code: "gu"))
+precondition(!Languages.acceptsSpeech(repeated, code: "te"))
+precondition(!Languages.acceptsSpeech("મને પાણી જોઈએ છે", code: "te"))
+precondition(!Languages.acceptsSpeech("I need water", code: "gu"))
+precondition(!Languages.acceptsSpeech("thank you thank you thank you thank you", code: "en"))
+precondition(!Languages.acceptsSpeech("...", code: "en"))
+precondition(Languages.acceptsSpeech("No, no, please wait", code: "en"))
+precondition(Languages.detect("મને પાણી જોઈએ છે ક") == "gu")
+precondition(Languages.detect("మને પાણી જોઈએ છે") == "gu")
+for code in Languages.rows.keys {
+    for example in Languages.examples(code) {
+        precondition(Languages.acceptsSpeech(example, code: code), example)
+    }
+}
+print("Passed speech script and repetition checks")

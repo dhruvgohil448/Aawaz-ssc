@@ -85,6 +85,7 @@ final class VoiceInput: ObservableObject {
             self.recorder = recorder
             let limit: Double = online == nil ? 55 : 29
             guard recorder.record(forDuration: limit) else { fail("Couldn’t record. Check your microphone."); return }
+            if online == nil { Task { await LocalSpeech.shared.prepare() } }
             state = .recording
             DispatchQueue.main.asyncAfter(deadline: .now() + limit) { [weak self] in
                 if self?.token == run { self?.finish() }
@@ -102,8 +103,19 @@ final class VoiceInput: ObservableObject {
             do {
                 try Task.checkCancellation()
                 let sentence: SpokenSentence
-                if let online { sentence = try await online.transcribe(url, code: language) }
-                else { sentence = try await LocalSpeech.shared.recognize(url, language: language) }
+                if let online {
+                    sentence = try await online.transcribe(url, code: language)
+                    guard Languages.acceptsSpeech(sentence.text, code: sentence.language) else {
+                        throw LanguageProblem("Unclear speech. Choose a language or try again.")
+                    }
+                } else {
+                    sentence = try await LocalSpeech.shared.recognize(url, language: language) { [weak self] text in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.token == run else { return }
+                            self.words = text
+                        }
+                    }
+                }
                 guard let self, self.token == run else { return }
                 self.recognized = sentence
                 self.words = sentence.text
@@ -191,7 +203,10 @@ final class VoiceInput: ObservableObject {
     }
 
     private func complete() {
-        if words.isEmpty { fail("I couldn’t hear a phrase. Try speaking again or choose a sample.") }
+        if recognized == nil && !words.isEmpty && !Languages.acceptsSpeech(words, code: "en") {
+            words = ""
+            fail("Unclear speech. Please try again.")
+        } else if words.isEmpty { fail("I couldn’t hear a phrase. Try speaking again or choose a sample.") }
         else {
             cancel()
             state = .completed

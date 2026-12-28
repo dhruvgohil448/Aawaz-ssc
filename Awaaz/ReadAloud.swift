@@ -35,7 +35,27 @@ final class ReadAloud: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, 
             }
     }
 
-    func speak(_ text: String, code: String, online: OnlineLanguages?, slow: Bool = false) {
+    func pause() {
+        if let player { player.pause() }
+        else if current != nil { synth.pauseSpeaking(at: .immediate) }
+        else { stop() }
+    }
+
+    func resume() {
+        if let player { player.play() }
+        else { synth.continueSpeaking() }
+    }
+
+    private func play(_ data: Data, slow: Bool) throws {
+        let sound = try AVAudioPlayer(data: data)
+        sound.enableRate = true
+        sound.rate = slow ? 0.82 : 1
+        player = sound
+        sound.delegate = self
+        guard sound.play() else { throw LanguageProblem("Audio unavailable.") }
+    }
+
+    func speak(_ text: String, code: String, online: OnlineLanguages?, slow: Bool = false, recording: Data? = nil) {
         stop()
         #if os(iOS)
         do {
@@ -53,18 +73,16 @@ final class ReadAloud: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, 
             line.volume = 1
             current = line
             synth.speak(line)
+        } else if let recording {
+            do { try play(recording, slow: slow) }
+            catch { stop(); status = "Couldn’t play the recording." }
         } else if let online, OnlineLanguages.voices.contains(code) {
             status = "Preparing online voice…"
             job = Task { @MainActor [weak self] in
                 do {
                     let bytes = try await online.audio(text, code: code)
                     guard let self, !Task.isCancelled else { return }
-                    let sound = try AVAudioPlayer(data: bytes)
-                    sound.enableRate = true
-                    sound.rate = slow ? 0.82 : 1
-                    self.player = sound
-                    sound.delegate = self
-                    guard sound.play() else { throw LanguageProblem("Audio unavailable.") }
+                    try self.play(bytes, slow: slow)
                     self.status = "Speaking · " + Languages.name(code)
                 } catch {
                     guard !Task.isCancelled else { return }

@@ -95,20 +95,56 @@ enum Languages {
         if let code = names.keys.first(where: { personalName(phrase, code:$0) != nil }) { return code }
         let matches = entries.keys.filter { entries[$0]?[phrase] != nil }
         if matches.count == 1 { return matches[0] }
-        let scalars = text.unicodeScalars.map(\.value)
-        let blocks: [(ClosedRange<UInt32>,String)] = [
-            (0x0A80...0x0AFF,"gu"),(0x0A00...0x0A7F,"pa"),(0x0B00...0x0B7F,"or"),
-            (0x0B80...0x0BFF,"ta"),(0x0C00...0x0C7F,"te"),(0x0C80...0x0CFF,"kn"),
-            (0x0D00...0x0D7F,"ml"),(0x1C50...0x1C7F,"sat"),(0xABC0...0xABFF,"mni")
-        ]
-        for (block,code) in blocks where scalars.contains(where: block.contains) { return code }
-        if scalars.contains(0x09F0) || scalars.contains(0x09F1) { return "as" }
+        guard let codes = scriptLanguages(text) else { return "en" }
+        if codes.count == 1 { return codes[0] }
+        if codes.contains("as"), text.contains("ৰ") || text.contains("ৱ") { return "as" }
         let guess = NLLanguageRecognizer.dominantLanguage(for: text)?.rawValue
-        if let guess, guess != "en", options.contains(where: { $0.0 == guess }) { return guess }
-        if scalars.contains(where: (0x900...0x97F).contains) { return "hi" }
-        if scalars.contains(where: (0x980...0x9FF).contains) { return "bn" }
-        if scalars.contains(where: (0x600...0x6FF).contains) { return "ur" }
-        return "en"
+        if let guess, codes.contains(guess) { return guess }
+        return codes.first ?? "en"
+    }
+
+    // Only count letters. Vowel signs, punctuation and numbers shouldn't
+    // outweigh words, and several languages share the same script.
+    private static let scripts: [(ClosedRange<UInt32>, [String])] = [
+        (0x0041...0x024F, ["en"]), (0x0600...0x06FF, ["ur","sd","ks"]),
+        (0x0900...0x097F, ["hi","mr","ne","sa","brx","doi","kok","mai"]),
+        (0x0980...0x09FF, ["bn","as","mni"]), (0x0A00...0x0A7F, ["pa"]),
+        (0x0A80...0x0AFF, ["gu"]), (0x0B00...0x0B7F, ["or"]),
+        (0x0B80...0x0BFF, ["ta"]), (0x0C00...0x0C7F, ["te"]),
+        (0x0C80...0x0CFF, ["kn"]), (0x0D00...0x0D7F, ["ml"]),
+        (0x1C50...0x1C7F, ["sat"]), (0xABC0...0xABFF, ["mni"])
+    ]
+
+    private static func scriptLanguages(_ text: String) -> [String]? {
+        var counts = Array(repeating: 0, count: scripts.count)
+        var letters = 0
+        for scalar in text.unicodeScalars {
+            switch scalar.properties.generalCategory {
+            case .otherLetter, .lowercaseLetter, .uppercaseLetter, .titlecaseLetter, .modifierLetter: break
+            default: continue
+            }
+            letters += 1
+            if let i = scripts.firstIndex(where: { $0.0.contains(scalar.value) }) { counts[i] += 1 }
+        }
+        guard let i = counts.indices.max(by: { counts[$0] < counts[$1] }),
+              counts[i] * 2 > letters else { return nil }
+        return scripts[i].1
+    }
+
+    static func acceptsSpeech(_ text: String, code: String) -> Bool {
+        let phrase = key(text)
+        guard !phrase.isEmpty else { return false }
+        // Compare graphemes so a repeating consonant + vowel is one unit.
+        let units = Array(phrase.filter { !$0.isWhitespace })
+        for width in 1...min(32, max(1, units.count / 4)) {
+            var run = width
+            for i in units.indices.dropFirst(width) {
+                run = units[i] == units[i - width] ? run + 1 : width
+                if run >= max(6, width * 4) { return false }
+            }
+        }
+        if units.allSatisfy({ $0.isNumber }) { return true }
+        return scriptLanguages(text)?.contains(code) == true
     }
 
     static func local(_ text: String, code: String) -> String? {
@@ -132,4 +168,5 @@ struct SpokenSentence {
     let text: String
     let language: String
     let english: String?
+    var recording: Data?
 }
