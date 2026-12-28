@@ -1,0 +1,17 @@
+ISL Dictionary
+Indian Sign Language Research and Training Centre, Department of Empowerment of Persons with Disabilities, Ministry of Social Justice and Empowerment, Govt. of India.
+Dictionary data must not be resold or used for profiteering.
+https://islrtc.nic.in/faq/
+
+Selected recordings from the re-encoded collection by silentone0725, converted into joint coordinates for the animated character. The source filenames are in Signs/dictionary.json.
+https://huggingface.co/datasets/silentone0725/Indian_Sign_Language_Data.gov_Rencoded
+
+“Need” (1068, need (1))
+Indian Sign Language Bible (ISLV) Dictionary, Bridge Connectivity Solutions Pvt. Ltd., via suneetpaul. Adapted into a character motion track. This clip and its adaptation are licensed under CC BY-SA 4.0.
+https://creativecommons.org/licenses/by-sa/4.0/
+https://huggingface.co/datasets/suneetpaul/sign-dictionary-isl-words-video
+
+Alphabet pose references
+RealSign62, RealSign Indian Sign Language Dataset, Letters A–Z (CC0 1.0). Hand poses extracted and adjusted for the character.
+https://github.com/RealSign62/RealSign-Indian-Sign-Language-Dataset
+https://creativecommons.org/publicdomain/zero/1.0/
