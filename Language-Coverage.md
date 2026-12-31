@@ -4,42 +4,40 @@ The [Census of India 2011 language tables, Statement 1](https://censusindia.gov.
 
 ## What works without connectivity
 
-- English goes directly to the ISL planner. The 13 additional phrasebook languages have common requests, questions, nouns and short sentence patterns. The device can also provide Apple translation for supported pairs after language packs are installed. This Mac reported Hindi–English support. The simulator can differ.
-- The speech column indicates a language ID in the bundled multilingual Whisper model that the app accepts, including automatic detection. It does not certify recognition quality. Short phrases, accents and mixed languages can cause errors. Choose the language manually when necessary.
-- Read-aloud reflects installed system voices on the test Mac. It varies by device. The language selector applies to input. Listen uses the original sentence. The translation and signing process does not create a new regional sign language.
+- English goes directly to the sign planner. The other 13 phrasebook languages support everyday requests, questions, nouns and short patterns. Additional text requires an already installed Apple translation pair on iOS or macOS 26 or later.
+- Auto speech compares local Apple transcripts for available languages in the input menu. Hindi, Marathi and English are checked first. Shared scripts, accents and short phrases can confuse detection. A single available recognizer requires manual language selection.
+- Installed Apple speech recognition, translation and read-aloud voices are separate capabilities. A phrasebook entry does not guarantee a microphone model or listener voice. Camera matching covers seven isolated signs and uses only phrasebook translations.
 
 ## Scheduled languages
 
-With an API key and explicit opt-in, [Sarvam transcription](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe) and [text translation](https://docs.sarvam.ai/api-reference/text/translate-text) cover the 22 scheduled languages below. [Online speech output](https://docs.sarvam.ai/api-reference/text-to-speech/convert) covers a smaller set. These are documented capabilities, not live service tests. A dash means the corresponding route is unavailable in this build or on this Mac.
-
-| Language | People | Offline phrasebook | Offline speech input | Local voice | Online voice |
-|---|---:|---|---|---|---|
-| Hindi | 528,347,193 | Yes | Yes | Yes | Yes |
-| Bengali | 97,237,669 | Yes | Yes | Yes | Yes |
-| Marathi | 83,026,680 | Yes | Yes | — | Yes |
-| Telugu | 81,127,740 | Yes | Yes | Yes | Yes |
-| Tamil | 69,026,881 | Yes | Yes | Yes | Yes |
-| Gujarati | 55,492,554 | Yes | Yes | — | Yes |
-| Urdu | 50,772,631 | Yes | Yes | — | — |
-| Kannada | 43,706,512 | Yes | Yes | Yes | Yes |
-| Odia | 37,521,324 | Yes | — | — | Yes |
-| Malayalam | 34,838,819 | Yes | Yes | — | Yes |
-| Punjabi | 33,124,726 | Yes | Yes | — | Yes |
-| Assamese | 15,311,351 | Yes | Yes | — | — |
-| Maithili | 13,583,464 | — | — | — | — |
-| Santali | 7,368,192 | — | — | — | — |
-| Kashmiri | 6,797,587 | — | — | — | — |
-| Nepali | 2,926,168 | Yes | Yes | — | — |
-| Sindhi | 2,772,264 | — | Yes | — | — |
-| Dogri | 2,596,767 | — | — | — | — |
-| Konkani | 2,256,502 | — | — | — | — |
-| Manipuri | 1,761,079 | — | — | — | — |
-| Bodo | 1,482,929 | — | — | — | — |
-| Sanskrit | 24,821 | — | Yes | — | — |
+| Language | People | Offline phrasebook |
+|---|---:|---|
+| Hindi | 528,347,193 | Yes |
+| Bengali | 97,237,669 | Yes |
+| Marathi | 83,026,680 | Yes |
+| Telugu | 81,127,740 | Yes |
+| Tamil | 69,026,881 | Yes |
+| Gujarati | 55,492,554 | Yes |
+| Urdu | 50,772,631 | Yes |
+| Kannada | 43,706,512 | Yes |
+| Odia | 37,521,324 | Yes |
+| Malayalam | 34,838,819 | Yes |
+| Punjabi | 33,124,726 | Yes |
+| Assamese | 15,311,351 | Yes |
+| Maithili | 13,583,464 | — |
+| Santali | 7,368,192 | — |
+| Kashmiri | 6,797,587 | — |
+| Nepali | 2,926,168 | Yes |
+| Sindhi | 2,772,264 | — |
+| Dogri | 2,596,767 | — |
+| Konkani | 2,256,502 | — |
+| Manipuri | 1,761,079 | — |
+| Bodo | 1,482,929 | — |
+| Sanskrit | 24,821 | — |
 
 ## Other census groups
 
-English has offline typing, microphone input, read-aloud and an optional online route. The remaining 98 groups have no dedicated translation route in this build. The five largest gaps in the table account for 19,093,103 people in the 2011 figures. Where these languages are used, community review of everyday requests and hand movements should precede rollout. The census ranking alone cannot identify the language needed in a particular village.
+English supports typing. Speech input and output depend on device resources.
 
 | Language group | People | Awaaz coverage |
 |---|---:|---|

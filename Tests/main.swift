@@ -19,6 +19,16 @@ func check(_ text: String, _ labels: [String]) {
 
 precondition(Phrase.translate(" ... ") == nil)
 for sample in Phrase.all { precondition(plan(sample.text) == sample) }
+for greeting in ["Hello, how are you?", "hello ,how are you ?", "Hello how are you"] {
+    check(greeting, ["hello", "how are you"])
+    let phrase = plan(greeting)
+    let parts = phrase.speechParts(greeting, language: "en")
+    precondition(parts.count == 2 && parts[0].end == parts[1].start)
+    precondition(parts[1].start == phrase.cues[1].start / phrase.duration)
+    precondition(phrase.cues.allSatisfy { MotionTrack.load($0.motion) != nil })
+}
+precondition(plan("I need water").speechParts("I need water", language: "en").count == 1)
+check("How are you?", ["how are you"])
 check("I need water.", ["i", "water", "need"])
 check("I love you", ["i", "you", "love"])
 check("What’s your name?", ["what is your name"])
@@ -130,3 +140,107 @@ for code in Languages.rows.keys {
     }
 }
 print("Passed speech script and repetition checks")
+
+for word in SignMatcher.vocabulary {
+    let frames = SignMatcher.reference(word)
+    let sampled = frames.enumerated().compactMap { $0.offset % 3 == 1 ? nil : $0.element }
+    precondition(SignMatcher.match(sampled) == word, word)
+    precondition(SignMatcher.match(Array(repeating: frames[0], count: 15)) == nil)
+    for code in Languages.rows.keys {
+        guard let output = SignMatcher.translation(word, code: code) else { fatalError(word) }
+        precondition(!output.isEmpty)
+    }
+}
+precondition(SignMatcher.match([]) == nil)
+precondition(SignMatcher.match(SignMatcher.reference("Hospital")) == nil)
+print("Passed resampled sign references, rejection and phrasebook output checks")
+for speed in [0.5, 0.75, 1.0] {
+    for audio in [1.0, 3, 8] {
+        let timing = PlaybackTiming(audio: audio, signs: 3, speed: speed)
+        precondition((0.7...1.25).contains(timing.rate))
+        precondition(abs(timing.span - min(1, audio / timing.rate / (3 / speed))) < 0.00001)
+    }
+}
+print("Passed shared playback timing checks")
+let hindi = SpeechCandidate(code: "hi", text: "मुझे पानी चाहिए", confidence: 0.86)
+let marathi = SpeechCandidate(code: "mr", text: "मला पाणी पाहिजे", confidence: 0.88)
+let english = SpeechCandidate(code: "en", text: "I need water", confidence: 0.89)
+for sample in [hindi, marathi, english] {
+    let weak = SpeechCandidate(code: "en", text: "unclear", confidence: 0.3)
+    precondition(SpeechCandidate.select([sample, weak])?.code == sample.code)
+    check(Languages.local(sample.text, code: sample.code)!, ["i", "water", "need"])
+}
+precondition(SpeechCandidate.select([hindi, marathi]) == nil)
+print("Passed Hindi, Marathi and English transcript ranking and ISL plans")
+let excluded = Set(SignMatcher.vocabulary.map { $0.lowercased() })
+let negatives = dictionary.keys.filter { !excluded.contains($0) }
+let confused = negatives.compactMap { key -> String? in
+    guard let label = SignMatcher.match(SignMatcher.reference(key)) else { return nil }
+    return key + " -> " + label
+}
+print("Out-of-vocabulary matches", confused.count, confused.sorted().prefix(15))
+precondition(confused.isEmpty)
+
+var capture = SignCapture()
+let raised = SignCapture.Observation.raised(SignMatcher.reference("Hello")[0])
+func expectWaiting(_ result: SignCapture.Event) {
+    if case .waiting = result { return }
+    fatalError("Accepted an unarmed or interrupted sign")
+}
+expectWaiting(capture.observe(.lowered, at: 0))
+expectWaiting(capture.observe(raised, at: 0.1))
+_ = capture.observe(.lowered, at: 0.2)
+_ = capture.observe(.lowered, at: 0.3)
+_ = capture.observe(raised, at: 0.4)
+if case .tracking = capture.observe(.lowered, at: 0.5) {} else { fatalError("Single frame triggered speech") }
+_ = capture.observe(raised, at: 0.6)
+expectWaiting(capture.observe(.lost, at: 1.2))
+expectWaiting(capture.observe(raised, at: 1.3))
+_ = capture.observe(.lowered, at: 1.4)
+_ = capture.observe(.lowered, at: 1.5)
+_ = capture.observe(raised, at: 1.6)
+expectWaiting(capture.observe(.reset, at: 1.65))
+expectWaiting(capture.observe(raised, at: 1.7))
+for word in SignMatcher.vocabulary {
+    let frames = SignMatcher.reference(word)
+    _ = capture.observe(.lowered, at: 2)
+    _ = capture.observe(.lowered, at: 2.1)
+    for (index, frame) in frames.enumerated() {
+        _ = capture.observe(.raised(frame), at: 2.2 + Double(index) / 15)
+    }
+    let end = 2.2 + Double(frames.count) / 15
+    _ = capture.observe(.lowered, at: end)
+    guard case .evaluate(let segment) = capture.observe(.lowered, at: end + 0.1),
+          SignMatcher.match(segment) == word else { fatalError("Boundary failure for " + word) }
+}
+print("Passed sign boundaries, dropped frames, second-hand reset and jitter rejection")
+let shared = ["hi", "mr"].map { SpeechCandidate(code: $0, text: "धन्यवाद", confidence: 0.92) }
+precondition(SpeechCandidate.select(shared) == nil)
+print("Passed ambiguous Hindi and Marathi transcript rejection")
+
+var invalidJoints = Array(repeating: SIMD2<Double>(24, 32), count: 21)
+invalidJoints[0] = .zero
+precondition(SignFrame(invalidJoints) != nil)
+invalidJoints[9].x = Double.nan
+precondition(SignFrame(invalidJoints) == nil)
+var tooLong = SignCapture()
+_ = tooLong.observe(.lowered, at: 0)
+_ = tooLong.observe(.lowered, at: 0.1)
+for n in 0..<40 { _ = tooLong.observe(raised, at: 0.2 + Double(n)/10) }
+_ = tooLong.observe(.lowered, at: 4.15)
+expectWaiting(tooLong.observe(.lowered, at: 4.25))
+expectWaiting(tooLong.observe(raised, at: 4.35))
+print("Rejected nonfinite landmarks and a gesture exceeding four seconds during its release")
+
+for literal in ["-5", "−5", "1.5", "1/2", "10:45", "3–5", "१२.५", "5%", "١٫٥", "٢٥٪"] {
+    let cues = plan("Take " + literal + " now").cues
+    precondition(cues.contains { $0.motion == .text && $0.label == literal }, literal)
+}
+for text in ["Bonjour, je voudrais un verre d’eau", "こんにちは", "我要喝水", "¿Dónde está el hospital?"] {
+    precondition(Languages.detect(text) != "en", text)
+}
+print("Passed numeric preservation and non-English detection")
+for text in ["Call me", "I’m fine", "Help me", "Yes", "No"] {
+    precondition(Languages.detect(text) == "en", text)
+}
+precondition(Languages.detect("1.5") == "zxx")

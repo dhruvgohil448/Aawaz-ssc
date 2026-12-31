@@ -1,19 +1,44 @@
 import Foundation
 import NaturalLanguage
 
+/// One private directory per sandbox. Remove only the app's abandoned,
+/// UUID-named audio files on a cold start, never another process's temp data.
+enum LocalAudio {
+    private static let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("Awaaz-LocalAudio", isDirectory: true)
+
+    static func temporaryFile(id: UUID, extension ext: String) -> URL {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent(id.uuidString).appendingPathExtension(ext)
+    }
+
+    static func removeAbandonedFiles() {
+        let manager = FileManager.default
+        guard let files = try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
+        for file in files where ["wav", "caf"].contains(file.pathExtension)
+            && UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil {
+            try? manager.removeItem(at: file)
+        }
+    }
+}
+
 enum Languages {
     static let options: [(String,String)] = [
-        ("auto","Detect automatically"), ("en","English"), ("as","অসমীয়া · Assamese"),
-        ("bn","বাংলা · Bengali"), ("brx","बड़ो · Bodo"), ("doi","डोगरी · Dogri"),
-        ("gu","ગુજરાતી · Gujarati"), ("hi","हिन्दी · Hindi"), ("kn","ಕನ್ನಡ · Kannada"),
-        ("ks","کٲشُر · Kashmiri"), ("kok","कोंकणी · Konkani"), ("mai","मैथिली · Maithili"),
-        ("ml","മലയാളം · Malayalam"), ("mni","ꯃꯤꯇꯩꯂꯣꯟ · Manipuri"), ("mr","मराठी · Marathi"),
-        ("ne","नेपाली · Nepali"), ("or","ଓଡ଼ିଆ · Odia"), ("pa","ਪੰਜਾਬੀ · Punjabi"),
-        ("sa","संस्कृतम् · Sanskrit"), ("sat","ᱥᱟᱱᱛᱟᱲᱤ · Santali"), ("sd","سنڌي · Sindhi"),
-        ("ta","தமிழ் · Tamil"), ("te","తెలుగు · Telugu"), ("ur","اردو · Urdu")
+        ("auto","Detect automatically"), ("en","English"), ("as","Assamese"),
+        ("bn","Bengali"), ("brx","Bodo"), ("doi","Dogri"),
+        ("gu","Gujarati"), ("hi","Hindi"), ("kn","Kannada"),
+        ("ks","Kashmiri"), ("kok","Konkani"), ("mai","Maithili"),
+        ("ml","Malayalam"), ("mni","Manipuri"), ("mr","Marathi"),
+        ("ne","Nepali"), ("or","Odia"), ("pa","Punjabi"),
+        ("sa","Sanskrit"), ("sat","Santali"), ("sd","Sindhi"),
+        ("ta","Tamil"), ("te","Telugu"), ("ur","Urdu")
     ]
     static func name(_ code: String) -> String {
-        options.first { $0.0 == code }?.1 ?? "Unknown language"
+        if code == "und" { return "Unknown language" }
+        if code == "zxx" { return "Numbers" }
+        return options.first { $0.0 == code }?.1
+            ?? Locale(identifier: "en").localizedString(forLanguageCode: code)
+            ?? code.uppercased()
     }
 
     static let rows: [String:[String]] = {
@@ -95,7 +120,23 @@ enum Languages {
         if let code = names.keys.first(where: { personalName(phrase, code:$0) != nil }) { return code }
         let matches = entries.keys.filter { entries[$0]?[phrase] != nil }
         if matches.count == 1 { return matches[0] }
-        guard let codes = scriptLanguages(text) else { return "en" }
+        guard !phrase.isEmpty else { return "und" }
+        if !text.contains(where: \.isLetter) { return text.contains(where: \.isNumber) ? "zxx" : "und" }
+        let codes = scriptLanguages(text)
+        if codes == ["en"] || codes == nil {
+            if codes == ["en"] {
+                let words = phrase.replacingOccurrences(of: "’", with: "'").split(separator: " ")
+                if words.allSatisfy({ Phrase.knowsEnglishWord(String($0)) }) { return "en" }
+            }
+            let recognizer = NLLanguageRecognizer()
+            recognizer.processString(text)
+            guard let best = recognizer.languageHypotheses(withMaximum: 2).max(by: { $0.value < $1.value }),
+                  best.value >= 0.50,
+                  let code = Locale(identifier: best.key.rawValue).language.languageCode?.identifier,
+                  codes != nil || code != "en" else { return "und" }
+            return code
+        }
+        guard let codes else { return "und" }
         if codes.count == 1 { return codes[0] }
         if codes.contains("as"), text.contains("ৰ") || text.contains("ৱ") { return "as" }
         let guess = NLLanguageRecognizer.dominantLanguage(for: text)?.rawValue
@@ -144,11 +185,14 @@ enum Languages {
             }
         }
         if units.allSatisfy({ $0.isNumber }) { return true }
-        return scriptLanguages(text)?.contains(code) == true
+        if options.contains(where: { $0.0 == code }) {
+            return scriptLanguages(text)?.contains(code) == true
+        }
+        return inferredLanguage(text) == code
     }
 
     static func local(_ text: String, code: String) -> String? {
-        if code == "en" { return text }
+        if code == "en" || code == "zxx" { return text }
         if let r = roman[key(text)], r.0 == code { return r.1 }
         guard let pairs = entries[code] else { return nil }
         var result = [String]()
@@ -161,12 +205,40 @@ enum Languages {
         return result.isEmpty ? nil : result.joined(separator: ". ")
     }
 
-    static func serviceCode(_ code: String) -> String { (code == "or" ? "od" : code) + "-IN" }
+    static func inferredLanguage(_ text: String) -> String? {
+        guard let tag = NLLanguageRecognizer.dominantLanguage(for: text)?.rawValue else { return nil }
+        return Locale(identifier: tag).language.languageCode?.identifier
+    }
 }
 
 struct SpokenSentence {
     let text: String
     let language: String
-    let english: String?
-    var recording: Data?
+}
+
+/// Compare results from distinct local recognizers. Confidence scores aren't
+/// calibrated across languages, so require both script agreement and separation.
+struct SpeechCandidate {
+    let code: String
+    let text: String
+    let confidence: Double
+
+    static func select(_ candidates: [Self]) -> Self? {
+        let ranked = candidates.compactMap { value -> (Self, Double)? in
+            guard value.confidence >= 0.42, value.text.contains(where: \.isLetter),
+                  Languages.acceptsSpeech(value.text, code: value.code) else { return nil }
+            let key = Languages.key(value.text)
+            let known = Languages.entries[value.code]?[key] != nil ||
+                (value.code == "en" && Languages.rows["en"]?.contains { Languages.key($0) == key } == true)
+            // A shared expression such as धन्यवाद must remain in contention
+            // for both Hindi and Marathi, even if the text guess prefers one.
+            if !known && Languages.inferredLanguage(value.text) != value.code {
+                guard value.code != "en", Languages.detect(value.text) == value.code else { return nil }
+            }
+            return (value, value.confidence + (known ? 0.22 : 0))
+        }.sorted { $0.1 > $1.1 }
+        guard let best = ranked.first, best.1 >= 0.68,
+              ranked.count == 1 || best.1 - ranked[1].1 >= 0.15 else { return nil }
+        return best.0
+    }
 }

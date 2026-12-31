@@ -774,6 +774,11 @@
   "name": "hour",
   "source": "H/Hour.mp4"
  },
+ "how are you": {
+  "count": 65,
+  "name": "how-are-you",
+  "source": "Y/You.mp4 + authored two-thumb question gesture (see Credits)"
+ },
  "how many": {
   "count": 56,
   "name": "how-many",

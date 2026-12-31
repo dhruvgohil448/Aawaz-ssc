@@ -10,121 +10,194 @@ final class VoiceInput: ObservableObject {
     @Published private(set) var words = ""
     @Published private(set) var problem = ""
     private(set) var recognized: SpokenSentence?
-    private var recorder: AVAudioRecorder?
     private var language = "auto"
-    private var online: OnlineLanguages?
-    private var decoding: Task<Void, Never>?
     private var recognizer: SFSpeechRecognizer?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var engine: AVAudioEngine?
     private var tapInstalled = false
-    private var sessionActive = false
     private var token = UUID()
+    private var applicationActive = false
+    private var authorizedRun: UUID?
+    private var interruptions = Set<AnyCancellable>()
 
-    func start(language: String, online: OnlineLanguages?) {
+    func sceneChanged(active: Bool, background: Bool) {
+        applicationActive = active
+        if active, let run = authorizedRun {
+            beginCapture(run)
+        } else if background {
+            cancel()
+        } else if !active && state == .recording {
+            fail("Recording stopped when Awaaz became inactive. Try again or type.")
+        }
+    }
+
+    // Probe installed local recognizers only. Multiple regions of one language
+    // count as a single candidate, with the Indian locale preferred.
+    private static func localChoices(for language: String) -> [(String, SFSpeechRecognizer)] {
+        let locales = SFSpeechRecognizer.supportedLocales().sorted { $0.identifier < $1.identifier }
+        let priorities = ["hi", "mr", "en"]
+        let codes = Set(locales.compactMap { $0.language.languageCode?.identifier })
+        let ordered = language == "auto" ? priorities + codes.subtracting(priorities).sorted() : [language]
+        var choices = [(String, SFSpeechRecognizer)]()
+        for code in ordered {
+            let matches = locales.filter { $0.language.languageCode?.identifier == code }
+            let preferred = matches.filter { $0.region?.identifier == "IN" }
+            for locale in preferred + matches.filter({ $0.region?.identifier != "IN" }) {
+                guard let local = SFSpeechRecognizer(locale: locale),
+                      local.locale.language.languageCode?.identifier == code,
+                      local.supportsOnDeviceRecognition, local.isAvailable else { continue }
+                choices.append((code, local))
+                break
+            }
+        }
+        return choices
+    }
+
+    static var availableCodes: [String] { localChoices(for: "auto").map(\.0) }
+
+    static var accessBlocked: Bool {
+        let mic = AVCaptureDevice.authorizationStatus(for: .audio)
+        let speech = SFSpeechRecognizer.authorizationStatus()
+        return mic == .denied || mic == .restricted || speech == .denied || speech == .restricted
+    }
+
+    static func requestPermissions(_ completion: @escaping (String?) -> Void) {
+        AVCaptureDevice.requestAccess(for: .audio) { allowed in
+            DispatchQueue.main.async {
+                guard allowed else {
+                    completion("Enable Microphone for Awaaz in Settings to speak. You can still type or use a demo.")
+                    return
+                }
+                SFSpeechRecognizer.requestAuthorization { status in
+                    DispatchQueue.main.async {
+                        completion(status == .authorized ? nil :
+                            "Enable Speech Recognition for Awaaz in Settings to speak. You can still type or use a demo.")
+                    }
+                }
+            }
+        }
+    }
+
+    func start(language: String) {
         cancel()
-        words = ""
-        problem = ""
         let run = token
         state = .authorizing
         self.language = language
-        self.online = online
-        recognized = nil
-        if language != "en" || online != nil {
-            guard online != nil || LocalSpeech.supports(language) else {
-                fail("Offline speech is unavailable for this language. Try typing or enable online speech in About.")
-                return
-            }
-            requestMicrophone(run)
-            return
-        }
-        let candidates = ["en-IN", "en-US", "en-GB"].compactMap {
-            SFSpeechRecognizer(locale: Locale(identifier: $0))
-        }
-        guard let local = candidates.first(where: { $0.supportsOnDeviceRecognition && $0.isAvailable }) else {
-            requestMicrophone(run)
-            return
-        }
-        recognizer = local
-        SFSpeechRecognizer.requestAuthorization { [weak self] status in
-            DispatchQueue.main.async {
-                guard let self, self.token == run else { return }
-                guard status == .authorized else {
-                    self.fail("Speech access is off. You can still use the demo or type.")
-                    return
-                }
-                self.requestMicrophone(run)
-            }
+        Self.requestPermissions { [weak self] problem in
+            guard let self, self.token == run else { return }
+            if let problem { self.fail(problem); return }
+            self.authorizedRun = run
+            if self.applicationActive { self.beginCapture(run) }
         }
     }
 
-    private func requestMicrophone(_ run: UUID) {
-        AVCaptureDevice.requestAccess(for: .audio) { [weak self] allowed in
-            DispatchQueue.main.async {
-                guard let self, self.token == run else { return }
-                guard allowed else { self.fail("Microphone access is off. You can still type."); return }
-                if self.recognizer != nil { self.listen(run) } else { self.record(run) }
-            }
+    private func beginCapture(_ run: UUID) {
+        guard token == run, applicationActive, state == .authorizing else { return }
+        authorizedRun = nil
+        choices = Self.localChoices(for: language)
+        guard choices.count >= (language == "auto" ? 2 : 1) else {
+            fail(language == "auto" ? "Auto needs two on-device speech languages. Choose one language or type." :
+                    "No on-device speech for " + Languages.name(language) + ". Choose another language or type.")
+            return
         }
+        recognizer = choices.first?.1
+        #if os(iOS)
+        let center = NotificationCenter.default
+        let stop: () -> Void = { [weak self] in
+            guard let self, self.token == run, self.state == .recording else { return }
+            self.fail("Recording interrupted. Check your microphone and try again.")
+        }
+        center.publisher(for: AVAudioSession.interruptionNotification)
+            .receive(on: DispatchQueue.main).sink { note in
+                if note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue {
+                    stop()
+                }
+            }.store(in: &interruptions)
+        center.publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: DispatchQueue.main).sink { note in
+                if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                    stop()
+                }
+            }.store(in: &interruptions)
+        AudioRoute.activate(run, recording: true) { [weak self] ready in
+            guard let self, self.token == run else { return }
+            guard ready, self.applicationActive else { self.fail("Microphone unavailable. Try again."); return }
+            self.startInput(run)
+        }
+        #else
+        startInput(run)
+        #endif
     }
+
+    private func startInput(_ run: UUID) {
+        if language == "auto" { record(run) } else { listen(run) }
+    }
+
+    private var recorder: AVAudioRecorder?
+    private var recordingURL: URL?
+    private var choices = [(String, SFSpeechRecognizer)]()
+    private var candidates = [SpeechCandidate]()
+    private var attempt = UUID()
 
     private func record(_ run: UUID) {
         do {
-            #if os(iOS)
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement)
-            try session.setActive(true)
-            sessionActive = true
-            #endif
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("Awaaz-\(run).wav")
-            let recorder = try AVAudioRecorder(url: url, settings: [
+            let url = LocalAudio.temporaryFile(id: run, extension: "wav")
+            recordingURL = url
+            let input = try AVAudioRecorder(url: url, settings: [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000,
-                AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false
+                AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16
             ])
-            self.recorder = recorder
-            let limit: Double = online == nil ? 55 : 29
-            guard recorder.record(forDuration: limit) else { fail("Couldn’t record. Check your microphone."); return }
-            if online == nil { Task { await LocalSpeech.shared.prepare() } }
+            recorder = input
+            guard input.record(forDuration: 55) else { fail("Microphone unavailable."); return }
             state = .recording
-            DispatchQueue.main.asyncAfter(deadline: .now() + limit) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 55) { [weak self] in
                 if self?.token == run { self?.finish() }
             }
-        } catch { fail("Microphone unavailable. Please try typing.") }
+        } catch { fail("Microphone unavailable. Try typing.") }
     }
 
-    private func decode(_ recorder: AVAudioRecorder, run: UUID) {
-        recorder.stop()
-        self.recorder = nil
-        stopAudio()
-        let url = recorder.url
-        decoding = Task { @MainActor [weak self, online, language] in
-            defer { try? FileManager.default.removeItem(at: url) }
-            do {
-                try Task.checkCancellation()
-                let sentence: SpokenSentence
-                if let online {
-                    sentence = try await online.transcribe(url, code: language)
-                    guard Languages.acceptsSpeech(sentence.text, code: sentence.language) else {
-                        throw LanguageProblem("Unclear speech. Choose a language or try again.")
-                    }
-                } else {
-                    sentence = try await LocalSpeech.shared.recognize(url, language: language) { [weak self] text in
-                        Task { @MainActor [weak self] in
-                            guard let self, self.token == run else { return }
-                            self.words = text
-                        }
-                    }
+    private func decode(_ index: Int, _ run: UUID) {
+        guard token == run, let file = recordingURL else { return }
+        guard index < choices.count else {
+            guard candidates.count >= 2, let winner = SpeechCandidate.select(candidates) else {
+                words = ""
+                fail("Couldn’t identify the language reliably. Choose a language and try again.")
+                return
+            }
+            language = winner.code
+            words = winner.text
+            complete()
+            return
+        }
+        let (code, local) = choices[index]
+        guard local.supportsOnDeviceRecognition, local.isAvailable else {
+            decode(index + 1, run)
+            return
+        }
+        let id = UUID()
+        attempt = id
+        let input = SFSpeechURLRecognitionRequest(url: file)
+        input.requiresOnDeviceRecognition = true
+        input.shouldReportPartialResults = false
+        let advance: () -> Void = { [weak self] in
+            guard let self, self.attempt == id else { return }
+            self.attempt = UUID()
+            self.task?.cancel()
+            self.decode(index + 1, run)
+        }
+        task = local.recognitionTask(with: input) { [weak self] result, error in
+            guard error != nil || result?.isFinal == true else { return }
+            DispatchQueue.main.async {
+                guard let self, self.attempt == id else { return }
+                if error == nil, result?.isFinal == true, let text = result?.bestTranscription, !text.segments.isEmpty {
+                    let score = text.segments.reduce(0.0) { $0 + Double($1.confidence) } / Double(text.segments.count)
+                    self.candidates.append(SpeechCandidate(code: code, text: text.formattedString, confidence: score))
                 }
-                guard let self, self.token == run else { return }
-                self.recognized = sentence
-                self.words = sentence.text
-                self.complete()
-            } catch {
-                guard let self, self.token == run else { return }
-                self.fail(error.localizedDescription)
+                advance()
             }
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { advance() }
     }
 
     private func listen(_ run: UUID) {
@@ -133,12 +206,6 @@ final class VoiceInput: ObservableObject {
             return
         }
         do {
-            #if os(iOS)
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .measurement)
-            try session.setActive(true)
-            sessionActive = true
-            #endif
             let engine = AVAudioEngine()
             self.engine = engine
             let input = engine.inputNode
@@ -157,11 +224,16 @@ final class VoiceInput: ObservableObject {
             tapInstalled = true
             task = recognizer.recognitionTask(with: buffer) { [weak self] result, error in
                 let text = result?.bestTranscription.formattedString
-                let complete = result?.isFinal == true || error != nil
+                let final = result?.isFinal == true
                 DispatchQueue.main.async {
                     guard let self, self.token == run else { return }
                     if let text, !text.isEmpty { self.words = text }
-                    if complete { self.complete() }
+                    if error != nil {
+                        self.fail("Transcription stopped. Try again or edit the words by choosing Type instead.")
+                    } else if final {
+                        self.words = text ?? ""
+                        self.complete()
+                    }
                 }
             }
             engine.prepare()
@@ -179,15 +251,20 @@ final class VoiceInput: ObservableObject {
         guard state == .recording else { return }
         let run = token
         state = .finishing
-        if let recorder { decode(recorder, run: run); return }
+        recorder?.stop()
         stopAudio()
+        if recorder != nil {
+            decode(0, run)
+            return
+        }
         request?.endAudio()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { [weak self] in
-            if self?.token == run { self?.complete() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            if self?.token == run { self?.fail("No final transcript arrived. Try again or choose Type instead.") }
         }
     }
 
     private func stopAudio() {
+        interruptions.removeAll()
         engine?.stop()
         if tapInstalled {
             engine?.inputNode.removeTap(onBus: 0)
@@ -195,45 +272,49 @@ final class VoiceInput: ObservableObject {
         }
         engine = nil
         #if os(iOS)
-        if sessionActive {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            sessionActive = false
-        }
+        AudioRoute.release(token)
         #endif
     }
 
     private func complete() {
-        if recognized == nil && !words.isEmpty && !Languages.acceptsSpeech(words, code: "en") {
+        if !words.isEmpty && !Languages.acceptsSpeech(words, code: language) {
             words = ""
             fail("Unclear speech. Please try again.")
         } else if words.isEmpty { fail("I couldn’t hear a phrase. Try speaking again or choose a sample.") }
         else {
+            let sentence = SpokenSentence(text: words, language: language)
             cancel()
+            recognized = sentence
             state = .completed
         }
     }
 
     private func fail(_ reason: String) {
+        let partial = language == "auto" ? "" : words
         cancel()
+        words = partial
         problem = reason
         state = .failed
     }
 
     func cancel() {
-        token = UUID()
-        decoding?.cancel()
-        decoding = nil
-        if let recorder {
-            recorder.stop()
-            recorder.deleteRecording()
-            self.recorder = nil
-        }
-        online = nil
+        authorizedRun = nil
+        attempt = UUID()
+        recorder?.stop()
+        if let file = recordingURL { try? FileManager.default.removeItem(at: file) }
+        recordingURL = nil
+        recorder = nil
+        choices.removeAll()
+        candidates.removeAll()
         stopAudio()
+        token = UUID()
         task?.cancel()
         request = nil
         task = nil
         recognizer = nil
+        words = ""
+        recognized = nil
+        problem = ""
         state = .ready
     }
 }

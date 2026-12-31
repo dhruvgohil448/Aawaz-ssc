@@ -2,16 +2,14 @@ import Foundation
 
 struct Phrase: Identifiable, Equatable {
     enum Motion: Equatable {
-        case illustration(ClosedRange<Int>)
         case sign(String, Int)
         case letter(Character, Int, Int)
         case text
 
         var duration: Double {
             switch self {
-            case .illustration(let range): return Double(range.count) / 22
-            case .sign(_, let count): return Double(count) / 18
-            case .letter(_, let position, let length): return position == length ? 1.02 : 0.74
+            case .sign(_, let count): return Double(count) / MotionTrack.rate
+            case .letter(_, let position, let length): return position == length ? 1.18 : 0.90
             case .text: return 1.2
             }
         }
@@ -27,15 +25,13 @@ struct Phrase: Identifiable, Equatable {
     }
 
     let text: String
-    let suggestedReply: Int
     let cues: [Cue]
     let duration: Double
     let summary: String
     var id: String { text }
 
-    private init(_ text: String, _ parts: [(String, Motion)], reply: Int = 3, breaks: Set<Int> = []) {
+    private init(_ text: String, _ parts: [(String, Motion)], breaks: Set<Int> = []) {
         self.text = text
-        suggestedReply = reply
         var start = 0.0
         var signs = 0, letters = 0, other = 0
         let tracks = parts.map { MotionTrack.load($0.1) }
@@ -88,25 +84,46 @@ struct Phrase: Identifiable, Equatable {
         let elapsed = time - cue.start
         let previous = low > 0 ? cues[low - 1] : nil
         switch cue.motion {
-        case .illustration(let range):
-            return (cue, min(range.upperBound, range.lowerBound + Int(elapsed * 22)), previous)
         case .sign:
             return (cue, Int(cue.frame(at: elapsed)), previous)
         default: return (cue, 0, previous)
         }
     }
 
-    static let greeting: Phrase = {
-        guard let clip = dictionary["hello"] else { return all[1] }
-        return Phrase("Hello", [("hello", .sign(clip.name, clip.count))], reply: 2)
-    }()
+    struct SpeechPart {
+        let words: String
+        let start: Double
+        let end: Double
+        var span: Double { end - start }
+        func local(_ position: Double) -> Double { max(0, min(1, (position - start) / span)) }
+    }
 
-    static let all = [
-        Phrase("Hello, how are you?", [("Hello, how are you?", .illustration(0...91))], reply: 0),
-        Phrase("Hello!", [("Hello!", .illustration(0...32))], reply: 2),
-        Phrase("How are you?", [("How are you?", .illustration(47...91))], reply: 0),
-        Phrase("Thank you.", [("Thank you.", .illustration(91...137))], reply: 1)
-    ]
+    // Anchor direct dictionary expressions to their actual movement. Never
+    // read reordered glosses aloud or substitute them for the original text.
+    func speechParts(_ original: String, language: String) -> [SpeechPart] {
+        let whole = [SpeechPart(words: original, start: 0, end: 1)]
+        guard language == "en", cues.count > 1,
+              cues.allSatisfy({ if case .sign = $0.motion { return true }; return false }) else { return whole }
+        let words = original.split { $0.isWhitespace || ",.!?;:".contains($0) }
+        var offset = 0
+        var result = [SpeechPart]()
+        for (index, cue) in cues.enumerated() {
+            let count = cue.label.split(separator: " ").count
+            guard offset + count <= words.count else { return whole }
+            let group = words[offset..<(offset + count)]
+            let key = group.joined(separator: " ").lowercased()
+            guard key == cue.label || Self.aliases[key] == cue.label else { return whole }
+            offset += count
+            let end = offset < words.count ? words[offset].startIndex : original.endIndex
+            let spoken = original[words[offset-count].startIndex..<end].trimmingCharacters(in: .whitespacesAndNewlines)
+            let next = index + 1 < cues.count ? cues[index+1].start / duration : 1
+            result.append(SpeechPart(words: spoken, start: cue.start / duration, end: next))
+        }
+        return offset == words.count ? result : whole
+    }
+
+    static let all = ["Hello, how are you?", "Hello!", "How are you?", "Thank you."].compactMap(translate)
+    static let greeting = translate("Hello!")!
 
     static let replies = [
         "I’m good, thank you.", "Thank you.", "Hello!",
@@ -124,6 +141,16 @@ struct Phrase: Identifiable, Equatable {
               let clips = try? JSONDecoder().decode([String: Clip].self, from: data) else { return [:] }
         return clips.filter { $0.value.count > 0 && Media.url("Signs/" + $0.value.name, "pose") != nil }
     }()
+
+    static func knowsEnglishWord(_ word: String) -> Bool {
+        dictionary[word] != nil || aliases[word] != nil || contractions[word] != nil || word == "me"
+    }
+    static var dictionaryWords: [String] { Array(dictionary.keys) }
+
+    static func dictionaryCue(_ word: String) -> Cue? {
+        guard let clip = dictionary[word.lowercased()] else { return nil }
+        return Phrase(word, [(word, .sign(clip.name, clip.count))]).cues.first
+    }
 
     private static let aliases = [
         "hi": "hello", "hey": "hello", "thanks": "thank you", "bye": "goodbye",
@@ -150,20 +177,44 @@ struct Phrase: Identifiable, Equatable {
     ]
     private static let digits = ["zero","one","two","three","four","five","six","seven","eight","nine"]
 
+    // Keep signed quantities, fractions, times and ranges intact. A pause or
+    // fingerspelling the digits alone can change the meaning of a dose.
+    private static let quantities = try! NSRegularExpression(
+        pattern: #"(?:[+−–-]\h*)?(?:[.,٫]\p{Nd}+|\p{Nd}+)(?:\h*[.,٫٬:/⁄−–-]\h*\p{Nd}+)*(?:\h*[%٪])?"#
+    )
+
     static func translate(_ value: String) -> Phrase? {
+        let ranges = quantities.matches(in: value, range: NSRange(value.startIndex..., in: value))
+            .compactMap { Range($0.range, in: value) }
+            .filter { !value[$0].allSatisfy(\.isNumber) }
+        guard !ranges.isEmpty else { return words(value) }
+        var parts = [(String, Motion)]()
+        var breaks = Set<Int>()
+        var cursor = value.startIndex
+        func appendWords(until end: String.Index) {
+            if let phrase = words(String(value[cursor..<end])) {
+                for cue in phrase.cues {
+                    if cue.transition == 0 { breaks.insert(parts.count) }
+                    parts.append((cue.label, cue.motion))
+                }
+            }
+        }
+        for range in ranges {
+            appendWords(until: range.lowerBound)
+            parts.append((String(value[range]), .text))
+            cursor = range.upperBound
+        }
+        appendWords(until: value.endIndex)
+        return Phrase(value, parts, breaks: breaks)
+    }
+
+    private static func words(_ value: String) -> Phrase? {
         let normalized = value.folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil)
             .lowercased().replacingOccurrences(of: "’", with: "'")
         let clauses = normalized.split { ",.!?;:\n".contains($0) }.map { clause in
             clause.split { $0.isWhitespace || ($0.isPunctuation && $0 != "'" && !"&%#@".contains($0)) }
                 .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: "'")) }
                 .filter { !$0.isEmpty }
-        }
-        switch clauses.flatMap({ $0 }).joined(separator: " ") {
-        case "hello how are you", "hi how are you": return all[0]
-        case "hello", "hi", "hey": return all[1]
-        case "how are you": return all[2]
-        case "thank you", "thanks": return all[3]
-        default: break
         }
         var parts: [(String, Motion)] = []
         var breaks = Set<Int>()
@@ -172,8 +223,6 @@ struct Phrase: Identifiable, Equatable {
             for word in glosses(clause) {
                 if let clip = dictionary[word == "me" ? "i" : word] {
                     parts.append((word, .sign(clip.name, clip.count)))
-                } else if word == "how are you" {
-                    parts.append((word, .illustration(47...91)))
                 } else {
                     let spelling = word.map { ch -> String in
                         if let n = ch.wholeNumberValue, digits.indices.contains(n) { return digits[n] }
@@ -202,7 +251,8 @@ struct Phrase: Identifiable, Equatable {
             while size > 1 {
                 let group = tokens.prefix(size).joined(separator: " ")
                 let key = group.replacingOccurrences(of: "i do not ", with: "i don't ")
-                if dictionary[key] != nil || key == "how are you" {
+                // "How are you feeling?" is not the standalone greeting.
+                if dictionary[key] != nil && (key != "how are you" || tokens.count == size) {
                     words.append(key)
                     break
                 }
@@ -252,21 +302,12 @@ struct Phrase: Identifiable, Equatable {
         return words + ending
     }
 
-    static func audioIndex(for value: String) -> Int? {
-        // Never read a different message after an edit, including numbers or symbols.
-        func key(_ text: String) -> String {
-            text.lowercased().replacingOccurrences(of: "’", with: "'")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return replies.firstIndex { key($0) == key(value) }
-    }
 }
 
 enum Media {
     static func url(_ name: String, _ ext: String) -> URL? {
-        Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "Media")
+        Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "Media") ?? Bundle.main.url(forResource: name, withExtension: ext)
     }
-    static func frame(_ index: Int) -> String { String(format: "m%03d", index) }
 
     static var isSimulator: Bool {
         #if targetEnvironment(simulator)

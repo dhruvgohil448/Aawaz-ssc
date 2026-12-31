@@ -17,7 +17,7 @@ extension Phrase.Cue {
 
 final class MotionTrack {
     typealias Point = SIMD3<Double>
-    static let rate = 18.0
+    static let rate = 15.0
     private static let cache: NSCache<NSString, MotionTrack> = {
         let cache = NSCache<NSString, MotionTrack>()
         cache.totalCostLimit = 12 * 1024 * 1024
@@ -91,7 +91,7 @@ final class MotionTrack {
                 let change = filtered[i][j] - filtered[i-1][j]
                 travel = max(travel, hypot(change.x,change.y))
             }
-            clock.append(clock[i-1] + min(1.75, max(1, travel / 46)))
+            clock.append(clock[i-1] + min(1.75, max(1, travel / 36)))
         }
         timing = clock
         // Only shorten the approach and release at a continuous word boundary.
@@ -194,5 +194,15 @@ final class MotionTrack {
             }
         }
         return result
+    }
+}
+
+struct PlaybackTiming {
+    let rate: Double
+    let span: Double
+    init(audio: Double, signs: Double, speed: Double) {
+        let target = signs / speed
+        rate = target > 0 ? min(1.0, max(0.7, audio / target)) : 1
+        span = target > 0 ? min(1, audio / rate / target) : 1
     }
 }

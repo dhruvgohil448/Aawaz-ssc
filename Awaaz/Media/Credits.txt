@@ -15,3 +15,6 @@ Alphabet pose references
 RealSign62, RealSign Indian Sign Language Dataset, Letters A–Z (CC0 1.0). Hand poses extracted and adjusted for the character.
 https://github.com/RealSign62/RealSign-Indian-Sign-Language-Dataset
 https://creativecommons.org/publicdomain/zero/1.0/
+
+“How are you?” combines the opening of ISLRTC’s You recording with a hand-authored two-thumb hold and head tilt. Based on SIGNIFY’s description of the Bhagat Puran Deaf School example. This adaptation needs review by Deaf ISL signers.
+https://usesignify.org/signs/how

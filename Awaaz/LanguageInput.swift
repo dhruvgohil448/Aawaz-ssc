@@ -1,41 +1,81 @@
 import SwiftUI
 import Translation
 
-struct LanguagePicker: View {
-    @EnvironmentObject private var settings: LanguageSettings
+/// Keep full language names visible when a control moves below its label.
+struct SelectionRow<Content: View>: View {
+    let title: String
+    let symbol: String
+    let content: Content
+
+    init(title: String, symbol: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.symbol = symbol
+        self.content = content()
+    }
+
     var body: some View {
-        HStack {
-            Image(systemName: "globe").foregroundStyle(Palette.violet)
-            Picker("Language", selection: $settings.selection) {
-                ForEach(Languages.options, id: \.0) { code, label in
-                    Text(label).tag(code)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                label.fixedSize()
+                Spacer(minLength: 0)
+                content.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                label
+                content
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 5)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var label: some View {
+        Label(title, systemImage: symbol)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Palette.subtle)
+            .accessibilityHidden(true)
+    }
+}
+
+struct LanguagePicker: View {
+    @Binding var selection: String
+    var speech = false
+    var localCodes = [String]()
+    private var options: [(String, String)] {
+        let extra = Set(localCodes + [selection]).subtracting(Languages.options.map(\.0))
+        return Languages.options + extra.sorted().map { ($0, Languages.name($0)) }
+    }
+    var body: some View {
+        let title = speech ? "Spoken language" : "Language"
+        SelectionRow(title: title, symbol: "globe") {
+            Picker(title, selection: $selection) {
+                Text("Auto").tag("auto")
+                let languages = options.filter { $0.0 != "auto" }
+                ForEach(languages.filter { !speech || localCodes.contains($0.0) }, id: \.0) { code, name in
+                    Text(name).tag(code)
                 }
-            }.pickerStyle(.menu).labelsHidden()
-            Spacer()
-            Text(settings.online == nil ? "On device" : "Sarvam online")
-                .font(.caption).foregroundStyle(Palette.subtle)
-        }.frame(minHeight: 38)
+                if speech {
+                    Section("Unavailable on this device") {
+                        ForEach(languages.filter { !localCodes.contains($0.0) }, id: \.0) { code, name in
+                            Text(name).tag(code).disabled(true)
+                        }
+                    }
+                }
+            }
+            .pickerStyle(.menu).labelsHidden().accessibilityLabel(title)
+            .frame(minHeight: 44)
+        }
+        .sensoryFeedback(.selection, trigger: selection)
     }
 }
 
 struct LanguageSettingsView: View {
-    @EnvironmentObject private var settings: LanguageSettings
     var body: some View {
-        VStack(alignment:.leading, spacing:10) {
-            Text("Language and privacy").font(.headline)
-            Text("Automatic speech detection runs on this device. The offline phrasebook covers everyday requests in 13 Indian languages. Other sentences may need an Apple language download or online translation.")
-                .font(.subheadline)
-            DisclosureGroup("Optional online languages") {
-                VStack(alignment:.leading, spacing:10) {
-                    Text("Sarvam offers speech recognition and translation for the 22 scheduled Indian languages. With online processing enabled, speech recordings, text outside the phrasebook and requests for missing voices may be sent to Sarvam. Internet and your own API key are required. Charges may apply. The key stays in memory until you clear it or quit.")
-                    SecureField("Sarvam API key", text:$settings.apiKey).textFieldStyle(.roundedBorder)
-                    Toggle("Use Sarvam online", isOn:$settings.useOnline)
-                        .disabled(settings.apiKey.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                    Button("Clear key") { settings.useOnline = false; settings.apiKey = "" }
-                        .foregroundStyle(Palette.violet)
-                    Link("Sarvam service information", destination: URL(string:"https://docs.sarvam.ai")!)
-                }.font(.subheadline).padding(.vertical,8)
-            }
+        VStack(alignment: .leading, spacing: 8) {
+            Label("On this device", systemImage: "lock.fill").font(.headline)
+            Text("Speech and translation use installed Apple resources and the local phrasebook. Awaaz discards microphone recordings after processing and never saves camera frames.")
+                .font(.subheadline).foregroundStyle(Palette.subtle)
         }
     }
 }
@@ -45,40 +85,32 @@ struct TranslationRequest: Identifiable {
     let text: String
     let code: String
     let origin: String
-    let online: OnlineLanguages?
 }
 
 struct TranslationProgress: View {
     let request: TranslationRequest
     let finish: (Result<String,Error>) -> Void
-    @State private var supported = false
     private var source: Locale.Language { Locale.Language(identifier: request.code) }
     private var target: Locale.Language { Locale.Language(identifier: "en") }
 
     var body: some View {
-        ProgressView("Translating…")
+        ProgressView("Translating on this device…")
+            .frame(maxWidth: .infinity).padding(.vertical, 24)
             .task {
                 do {
-                    if let online = request.online {
-                        let english = try await online.translate(request.text, code:request.code)
-                        if !Task.isCancelled { finish(.success(english)) }
-                    } else if #available(macOS 15, iOS 18, *),
-                              await LanguageAvailability().status(from: source, to: target) != .unsupported {
-                        supported = true
-                    } else {
-                        throw LanguageProblem("This sentence isn’t in the offline phrasebook. Try a suggested phrase, speak it in a supported language, or enable online translation in About.")
+                    guard #available(iOS 26, macOS 26, *),
+                          await LanguageAvailability().status(from: source, to: target) == .installed else {
+                        throw LanguageProblem("No installed translation for this sentence. Try a phrasebook example or English.")
                     }
+                    let session = TranslationSession(installedSource: source, target: target)
+                    let result = try await session.translate(request.text)
+                    if !Task.isCancelled { finish(.success(result.targetText)) }
                 } catch { if !Task.isCancelled { finish(.failure(error)) } }
             }
-            .background {
-                if #available(macOS 15, iOS 18, *), supported {
-                    Color.clear.translationTask(source:source, target:target) { session in
-                        do {
-                            let response = try await session.translate(request.text)
-                            await MainActor.run { finish(.success(response.targetText)) }
-                        } catch { await MainActor.run { finish(.failure(error)) } }
-                    }
-                }
-            }
     }
+}
+
+struct LanguageProblem: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
 }

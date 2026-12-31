@@ -25,14 +25,14 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Record a silent signed reply for review. Awaaz discards it when you leave the review.</string>
+	<string>Match isolated signs on this device. Camera frames are never saved.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Record your sentence for signing. Speech stays on this device unless you enable online processing.</string>
+	<string>Use your microphone for on-device transcription.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Transcribe English on this device to animate the signs.</string>
+	<string>Transcribe speech on this device to animate the signs.</string>
 </dict>
 </plist>
