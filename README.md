@@ -1,29 +1,145 @@
-# Awaaz
+<p align="center">
+  <img src="Awaaz/Assets.xcassets/AppIcon.appiconset/Mac-128-1x.png" width="88" alt="Awaaz app icon">
+</p>
+<h1 align="center">Awaaz</h1>
+<p align="center"><strong>Speak or type a message. Watch Mira sign it. Reply with a sign.</strong></p>
+<p align="center">iPhone · iPad · Mac &nbsp; | &nbsp; SwiftUI &nbsp; | &nbsp; On-device processing</p>
 
-Awaaz is an offline SwiftUI conversation app for iPhone, iPad and Mac. Speak or type, watch Mira sign and read the caption, or sign a supported reply for local voice playback. Interface labels are in English.
+Awaaz helps people who speak and people who use Indian Sign Language (ISL) share a conversation on one device. Mira, an animated signer, keeps the sentence visible while she signs. The other person can sign a supported reply, type it, or show it in large text.
 
-[Welcome](Docs/Redesign/Intro.png) · [Meet Mira](Docs/Redesign/Solution.png) · [Camera introduction](Docs/Redesign/Feature.png) · [Home](Docs/Redesign/Home.png) · [Type](Docs/Redesign/Type.png) · [Speak](Docs/Redesign/Speak.png) · [Sign](Docs/Redesign/Sign.png)
+<p align="center">
+  <img src="Docs/Screens/Welcome-1.jpg" width="30%" alt="A speaker says hello and a signer asks what was said">
+  <img src="Docs/Screens/Welcome-2.jpg" width="30%" alt="Meet Mira, the animated signer, raising her hand to say hello">
+  <img src="Docs/Screens/Welcome-3.jpg" width="30%" alt="The final welcome page introduces sign to voice and explains microphone access">
+</p>
 
-## Run locally
+<p align="center">
+  <a href="#try-the-demos">Try the demos</a> ·
+  <a href="#live-conversations">Live conversations</a> ·
+  <a href="#language-coverage">Languages</a> ·
+  <a href="#build-and-run">Build and run</a> ·
+  <a href="#how-it-works">How it works</a>
+</p>
 
-Open Awaaz.xcodeproj in Xcode 26 or newer, select the Awaaz scheme and run. Deployment targets are iOS 17 and macOS 14. The Mac launcher also uses Xcode. There is no service, account, package install or model download. Apple Speech requires a recognizer that advertises on-device support. Both live and recorded requests require local recognition. Only Apple system voices are eligible. The Xcode target explicitly includes only the two illustrations, icon catalog, credits, phrasebook and motion folders. Legacy source artwork and motion preparation tools are outside the build.
+## Try the demos
 
-1. **Type** an English sentence or try “मुझे पानी चाहिए” or “मला पाणी पाहिजे”. Both phrases map locally to “I need water” and the sign plan I → WATER → NEED. Edit with the pencil. More on [language coverage](Language-Coverage.md).
-2. **Speak** on a physical device with microphone and Speech permissions. Auto records up to 55 seconds to a temporary file, checks available on-device Apple recognizers sequentially and removes the file after processing or cancellation. It requires two candidate transcripts and rejects close scores. It estimates language from competing transcripts and script evidence. Selecting a single language streams microphone buffers directly to its local recognizer. Missing local resources leave typing available. The simulator provides a labeled example.
-3. **Play** to sign and hear the original text when its system voice is installed. Use the speaker control for silent playback. Direct English dictionary sequences use separate speech cues. Other sentences use a shared sentence clock. The player bounds audio speed for intelligibility. Long spelling can continue silently, and longer audio can extend sign playback. ISL word order can differ from speech. Pause, seek, replay or change speed with the same timeline. Reduce Motion disables autoplay and decorative animation.
-4. **Sign** on a physical device. Choose a listener language with an installed voice. Face the camera, show shoulders and a lowered right hand, then perform one sign and lower the hand while still visible. Vision tracks the body and hand on device. No video is stored. A clear match speaks automatically. Type a reply for other meanings or show it as large text. The current conversation is kept only in memory.
+These screenshots come from the iPhone simulator. Both demos work without microphone or camera access. On a physical device, finishing or skipping the welcome screens prompts for microphone and speech recognition access. You can decline and still try both demos.
 
-## Scope and validation
+### Voice to sign
 
-- The three welcome pages appear on each cold launch. Finishing or skipping them requests microphone and speech access on physical devices. Tap the single mic to start listening in English if available, otherwise the first available local language. Cancel recording to choose a language, or select typing or sign to voice. Replay the introduction from About.
-- For a camera-free demonstration, tap the mic, choose **Sign to voice · Camera or demo**, then **Try sign to voice demo**. The matcher receives sample Hello landmarks. It can speak the result in the listener’s language without adding a simulated reply to the conversation.
-- The interface follows the system appearance. On iOS and macOS 26 or later, Liquid Glass is reserved for controls. Older OS versions use material, and Reduce Transparency uses solid controls. Xcode 27.3 builds include iPhone Duo fold-aware placement. See the [release checklist](Docs/Submission.md) for validation and distribution requirements.
+1. Tap **Start a conversation** or **Skip**, then tap the microphone. If live listening starts, choose **Cancel recording**.
+2. Choose **Voice demo**. Awaaz displays the sample sentence **“Hello, how are you?”** and opens the player.
+3. Watch Mira sign **Hello** and **How are you?** as two separate movements. The full sentence stays on screen. Tap **Play** if Reduce Motion is enabled.
 
-- Supported camera references are **Hello, Thank you, Yes, No, Water, Food and Tea**. The matcher compares relative wrist motion and finger shapes with dynamic time warping, and checks competing dictionary motions. These are heuristic distances. Occlusion, direction, regional variants, signing speed and similar hand shapes can lead to silence or incorrect speech. This is experimental isolated-sign matching, without continuous ISL translation.
-- The interpreter uses 408 dictionary tracks and one adapted greeting, 26 alphabet poses and limited word-order rules. Each frame has 44 joint positions. SwiftUI Canvas draws the limbs and depth-sorted fingers over an original illustrated portrait. Blinks are cosmetic. Facial grammar, spatial agreement and precise finger contacts require further work and review by fluent Deaf ISL users. Confirm important messages independently.
-- Run `bash Tests/run.sh` for planning, reference data, timing, transcript selection, motion continuity and sign matcher checks. The matcher tests reuse dictionary data and do not measure accuracy with new signers. Run `bash Tests/playback.sh` on a Mac with an installed English voice for muted synthesis, clock, pause, resume, seek, replay, cancellation and missing-voice checks.
-- Device QA should include denied permissions, missing language resources, airplane mode, two similar signs, unknown signs, loss of tracking, cancellation during processing, Dynamic Type and VoiceOver. Real microphone and camera results depend on hardware and installed resources.
+<p align="center">
+  <img src="Docs/Screens/Mic.jpg" width="30%" alt="Home screen with one large microphone button">
+  <img src="Docs/Screens/Speech.jpg" width="30%" alt="Speech input with Voice demo, Type instead and Sign to voice options">
+  <img src="Docs/Screens/Question.jpg" width="30%" alt="The player showing the complete sentence Hello, how are you? and a two-sign sequence">
+</p>
 
-## Assets and permitted use
+Use the speaker button to enable narration when a matching system voice is installed. Pause, drag the timeline, or switch between **1×**, **0.75×** and **0.5×**. Expand the player for a closer look at the hands.
 
-The adapted “How are you?” greeting uses an adjusted pointing motion, two raised thumbs and a head tilt. The original 408 motion tracks were derived from recordings, including 407 from the ISL Dictionary of the Indian Sign Language Research and Training Centre, Department of Empowerment of Persons with Disabilities, Ministry of Social Justice and Empowerment, Govt. of India. [ISLRTC’s conditions](https://islrtc.nic.in/faq/) require attribution and prohibit resale and use for profiteering. The additional recording “need” is CC BY-SA 4.0. The RealSign reference images used to derive the alphabet poses are CC0. See [credits and sources](Awaaz/Media/Credits.txt) and the [motion manifest](Awaaz/Media/Signs/dictionary.json). Credits are also available in the app’s info sheet.
+### Sign to voice
+
+1. Choose **Sign** under the player, or **Sign to voice · Camera or demo** from speech input.
+2. Select the listener’s language and tap **Try sign to voice demo**.
+3. Watch the sample **Hello** gesture. Awaaz matches its recorded hand positions, displays the result and reads it aloud if a voice is available.
+
+<p align="center">
+  <img src="Docs/Screens/Sign.jpg" width="30%" alt="Sign to voice screen with the listener language and demo button">
+  <img src="Docs/Screens/Sample.jpg" width="30%" alt="Mira performing a sample gesture with the camera off">
+  <img src="Docs/Screens/Result.jpg" width="30%" alt="The demo identifies Hello and displays the reply in large text">
+</p>
+
+The demo uses the same matcher as live signing. It skips camera capture and hand detection, so it shows the playback and matching flow without measuring live recognition accuracy.
+
+## Live conversations
+
+| To do this | In Awaaz |
+| --- | --- |
+| Speak a sentence | Tap the mic, speak, then tap **Done**. English is preferred when available. Cancel recording to choose another installed speech language. |
+| Type or correct a sentence | Choose **Type instead** or **Type**, enter the sentence and tap **Show signs**. Use the pencil to edit a message. |
+| Sign a reply | Open **Sign**, select **Watch the signs** to practise, then go back and tap **Start camera**. Keep your face and shoulders visible. Start with your right hand lowered, sign once, then lower it again. Keep your other hand out of frame. |
+| Reply without the camera | Choose **Type a reply**, then **Show text** or **Speak**. |
+| Start over | Use the trash button and confirm **Clear conversation** to return to the microphone screen. |
+
+The seven supported camera signs are **Hello**, **Thank you**, **Yes**, **No**, **Water**, **Food** and **Tea**. A match can trigger speech automatically. Check the displayed words with the other person.
+
+<details>
+<summary>More screenshots of typing, sample speech and expanded playback</summary>
+
+<p align="center">
+  <img src="Docs/Screens/Type.jpg" width="30%" alt="Sentence editor with automatic language detection and a Show signs button">
+  <img src="Docs/Screens/Hello.jpg" width="30%" alt="The Voice demo displays Hello, how are you? with the microphone off">
+  <img src="Docs/Screens/Expanded.jpg" width="30%" alt="Expanded playback puts Mira’s raised hand and the Hello caption above the timeline">
+</p>
+
+</details>
+
+## Language coverage
+
+The bundled phrasebook covers **14 languages** including English, Assamese, Bengali, Gujarati, Hindi, Kannada, Malayalam, Marathi, Nepali, Odia, Punjabi, Tamil, Telugu and Urdu. The interface is in English.
+
+Try these examples offline. The last column describes the order of the movements. The original sentence stays visible in the conversation.
+
+| Input | Meaning | Sign sequence |
+| --- | --- | --- |
+| Hello, how are you? | Hello, how are you? | HELLO → HOW ARE YOU |
+| मुझे पानी चाहिए | I need water | I → WATER → NEED |
+| मला पाणी पाहिजे | I need water | I → WATER → NEED |
+| Thank you | Thank you | THANK YOU |
+
+English goes directly to the sign planner. For other languages, Awaaz checks its [offline phrasebook](Awaaz/Media/Everyday.txt) first. Additional translations require an installed Apple translation pair to English on iOS, iPadOS or macOS 26 or later. Speech recognition, translation and narration use separate device resources. See [language coverage](Language-Coverage.md) for details.
+
+## Build and run
+
+Use a Mac with **Xcode 26 or newer**. Deployment targets are **iOS and iPadOS 17+** and **macOS 14+**.
+
+```sh
+git clone https://github.com/dhruvgohil448/Aawaz-ssc.git
+cd Aawaz-ssc
+open Awaaz.xcodeproj
+```
+
+Select the **Awaaz** scheme, choose a destination and press **⌘R**. For a physical iPhone or iPad, select your development team under **Signing & Capabilities**. To run directly on a Mac, use `bash Run-Awaaz.command` from the repository root.
+
+### Permissions and privacy
+
+- **Microphone and speech recognition** enable live transcription on a physical device. If access is denied, open **Settings → Privacy & Security** and check both permissions for Awaaz.
+- **Camera** access is requested when you start the live camera. Frames are processed on the device and are not saved.
+- **Auto** speech recognition temporarily records up to 55 seconds to compare local transcripts. The recording is removed after processing or cancellation. Selecting one language streams microphone buffers directly to its recognizer.
+- Messages and replies stay in memory for the conversation. Awaaz needs no account or application server. See the [privacy manifest](Awaaz/PrivacyInfo.xcprivacy).
+
+## How it works
+
+| Component | Implementation |
+| --- | --- |
+| [Speech input](Awaaz/VoiceInput.swift) | Apple Speech and AVFoundation use available on-device recognizers. Auto needs at least two candidates and can reject uncertain results. |
+| [Sign planning](Awaaz/Phrases.swift) | The planner matches complete expressions first, applies limited word-order rules and fingerspells unfamiliar English words. |
+| [Character animation](Awaaz/SigningCharacter.swift) | SwiftUI Canvas draws Mira’s arms and fingers using 44 joint positions per frame. [Motion tracks](Awaaz/MotionTrack.swift) interpolate the joints and slow down rapid movements. |
+| [Narration](Awaaz/ReadAloud.swift) | A local Apple voice renders the original message. Direct English dictionary sequences can use separate audio cues. Other sentences share a playback clock, and long fingerspelling can continue after narration ends. |
+| [Camera recognition](Awaaz/Camera.swift) | Vision tracks body and hand landmarks. The [matcher](Awaaz/SignMatcher.swift) compares wrist motion and finger shapes with recorded examples using dynamic time warping. |
+
+> **Accuracy matters.** Awaaz is an experimental communication aid. It can miss regional variants, facial grammar and finger contacts. The camera handles one supported sign at a time. The adapted greeting and other movements still need review by fluent Deaf ISL signers. Confirm important messages directly with the other person.
+
+## Testing
+
+Run these checks from the repository root on macOS.
+
+```sh
+bash Tests/run.sh
+bash Tests/playback.sh
+```
+
+The first suite checks translation, motion continuity, timing, transcript selection and sign matching. The second checks muted narration, pause, resume, speed changes, seeking and interruptions with an installed English voice. Use **⌘U** in Xcode for [UI tests](Tests/UI/AwaazUITests.swift). Live microphone and camera behavior requires physical-device testing. See the [release checklist](Docs/Submission.md).
+
+## Credits and usage
+
+Awaaz includes **408 dictionary motion tracks**, **one adapted greeting** and **26 alphabet poses**.
+
+- **407 tracks** come from the Indian Sign Language Research and Training Centre, Department of Empowerment of Persons with Disabilities, Ministry of Social Justice and Empowerment, Government of India. [ISLRTC’s conditions](https://islrtc.nic.in/faq/) prohibit resale and use for profiteering.
+- **Need** comes from the Indian Sign Language Bible Dictionary by Bridge Connectivity Solutions Pvt. Ltd. The clip and its adaptation are licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+- **How are you?** combines an adjusted pointing motion with two raised thumbs and a head tilt, based on [SIGNIFY’s description of the Bhagat Puran Deaf School example](https://usesignify.org/signs/how).
+- The alphabet poses use [RealSign62](https://github.com/RealSign62/RealSign-Indian-Sign-Language-Dataset) references released under CC0.
+
+[Full credits](Awaaz/Media/Credits.txt) · [Motion manifest](Awaaz/Media/Signs/dictionary.json)
