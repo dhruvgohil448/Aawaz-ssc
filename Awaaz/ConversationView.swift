@@ -571,7 +571,7 @@ struct ConversationView: View {
 
 // Let SwiftUI pace the player with the display. Measure elapsed time so a
 // missed refresh doesn't slow down the whole sentence.
-private struct PlaybackClock: View {
+struct PlaybackClock: View {
     let advance: (Double) -> Void
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60)) { tick in

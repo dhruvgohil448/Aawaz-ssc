@@ -246,11 +246,15 @@ for text in ["Call me", "I’m fine", "Help me", "Yes", "No"] {
 precondition(Languages.detect("1.5") == "zxx")
 
 precondition(SignMatcher.demoPhrase.cues.count == 10)
-precondition(SignMatcher.demoSentence(code: "en") == SignMatcher.demoPhrase.text)
-precondition(SignMatcher.demoSentence(code: "hi") == "नमस्ते! मुझे मदद चाहिए। अस्पताल कहाँ है? मुझे दवा चाहिए। धन्यवाद।")
+precondition(SignMatcher.demoParts(code: "en")?.map(\.words).joined(separator: " ") == SignMatcher.demoPhrase.text)
+precondition(SignMatcher.demoParts(code: "hi")?.map(\.words).joined(separator: " ") == "नमस्ते! मुझे मदद चाहिए। अस्पताल कहाँ है? मुझे दवा चाहिए। धन्यवाद।")
 for code in Languages.rows.keys {
-    precondition(SignMatcher.demoSentence(code: code) != nil, "Missing demo for \(code)")
+    guard let parts = SignMatcher.demoParts(code: code) else { fatalError("Missing demo for \(code)") }
+    let demo = SignMatcher.demoPhrase
+    let starts = [0, 1, 4, 6, 9].map { demo.cues[$0].start / demo.duration }
+    precondition(parts.map(\.start) == starts)
+    precondition(parts.map(\.end) == Array(starts.dropFirst()) + [1])
 }
-precondition(SignMatcher.demoSentence(code: "zz") == nil)
+precondition(SignMatcher.demoParts(code: "zz") == nil)
 precondition(SignMatcher.match(SignMatcher.reference("Need")) == nil)
 print("Passed ten-sign demo and live vocabulary isolation", SignMatcher.demoPhrase.duration)

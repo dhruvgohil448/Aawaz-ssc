@@ -251,15 +251,21 @@ final class AwaazUITests: XCTestCase {
         activate(app.buttons["reply.demo"])
         let play = app.buttons["reply.reference.play"]
         XCTAssertTrue(play.waitForExistence(timeout: 8))
+        let caption = app.descendants(matching: .any)["reply.narration"].firstMatch
+        XCTAssertTrue(caption.exists)
         snapshot(app, "Demo")
         activate(play)
         let paused = expectation(for: NSPredicate(format: "label == %@", "Play sign"), evaluatedWith: play)
         wait(for: [paused], timeout: 4)
         XCTAssertFalse(app.staticTexts["reply.message"].exists)
         activate(play)
+        let hospital = expectation(for: NSPredicate(format: "label CONTAINS %@", "Where is the hospital?"), evaluatedWith: caption)
+        wait(for: [hospital], timeout: 25)
+        snapshot(app, "Narrated")
         let result = app.staticTexts["reply.message"]
         XCTAssertTrue(result.waitForExistence(timeout: 35))
         XCTAssertEqual(result.label, "Hello! I need help. Where is the hospital? I need medicine. Thank you.")
+        XCTAssertFalse(app.buttons["Stop voice"].exists)
         snapshot(app, "Spoken")
         activate(app.buttons["reply.replay"])
         XCTAssertTrue(play.waitForExistence(timeout: 8))

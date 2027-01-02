@@ -45,7 +45,8 @@ Use the speaker button to enable narration when a matching system voice is insta
 
 1. Choose **Sign** under the player, or **Sign to voice · Camera or demo** from speech input.
 2. Select the listener’s language and tap **Try sign to voice demo**.
-3. Watch ten signs over about 18 seconds at 1×. Pause, scrub or change the speed to study the hand shapes. After the last sign, Awaaz displays **“Hello! I need help. Where is the hospital? I need medicine. Thank you.”** in the listener’s language and reads it aloud if a matching local voice is installed.
+3. Watch ten signs with five spoken phrases. Each phrase starts with its matching signs. Pause, scrub or change speed to study the hand shapes. If no matching voice is installed, the captions and signs still play offline.
+4. The complete message appears at the end in the listener’s language. In English it reads **“Hello! I need help. Where is the hospital? I need medicine. Thank you.”** Choose **Replay demo** for signs and voice together or **Speak again** for audio alone.
 
 <p align="center">
   <img src="Docs/Flow/iPhone/Signing.png" width="30%" alt="Sign to voice screen with the listener language and demo button">

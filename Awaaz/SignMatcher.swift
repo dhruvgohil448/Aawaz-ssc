@@ -57,11 +57,12 @@ enum SignMatcher {
         match(frames, guided: false)
     }
 
-    static let demoPhrase = Phrase.translate("Hello! I need help. Where is the hospital? I need medicine. Thank you.")!
+    private static let clauses = ["Hello!", "I need help.", "Where is the hospital?", "I need medicine.", "Thank you."]
+    static let demoPhrase = Phrase.translate(clauses.joined(separator: " "))!
 
     // Compare isolated tracks, not a continuous camera utterance. Only speak
     // the phrasebook translation if the entire sequence was recognized.
-    static func demoSentence(code: String) -> String? {
+    static func demoParts(code: String) -> [Phrase.SpeechPart]? {
         for cue in demoPhrase.cues {
             guard !Task.isCancelled, let word = match(reference(cue.label), guided: true),
                   word.lowercased() == cue.label.lowercased() else { return nil }
@@ -73,10 +74,25 @@ enum SignMatcher {
               let medicine = translation("medicine", code: code),
               let thanks = translation("Thank you", code: code) else { return nil }
         let stop = code == "ur" ? "۔" : (["hi","mr","bn","as","ne","pa","or"].contains(code) ? "।" : ".")
-        return [greeting + "!", need.replacingOccurrences(of: "%", with: help) + stop,
-                question + (code == "ur" ? "؟" : "?"),
-                need.replacingOccurrences(of: "%", with: medicine) + stop,
-                thanks + stop].joined(separator: " ")
+        let spoken = [greeting + "!", need.replacingOccurrences(of: "%", with: help) + stop,
+                      question + (code == "ur" ? "؟" : "?"),
+                      need.replacingOccurrences(of: "%", with: medicine) + stop,
+                      thanks + stop]
+        // ISL and the listener's language may order words differently. Anchor
+        // complete clauses to the actual sign timeline, including transitions.
+        var parts = [Phrase.SpeechPart]()
+        var index = 0
+        let cues = demoPhrase.cues
+        guard spoken.count == clauses.count else { return nil }
+        for (clause, words) in zip(clauses, spoken) {
+            guard let group = Phrase.translate(clause), index < cues.count else { return nil }
+            let start = cues[index].start / demoPhrase.duration
+            index += group.cues.count
+            guard index <= cues.count else { return nil }
+            let end = index == cues.count ? 1 : cues[index].start / demoPhrase.duration
+            parts.append(.init(words: words, start: start, end: end))
+        }
+        return index == cues.count ? parts : nil
     }
 
     private static func match(_ frames: [SignFrame], guided: Bool) -> String? {

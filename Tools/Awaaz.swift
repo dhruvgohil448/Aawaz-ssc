@@ -99,7 +99,7 @@ func check(_ playback: Bool, vision: Bool = false) throws {
         throw Failure("Unexpected media path at \(media.path)")
     }
     let tool = dir.appendingPathComponent(playback ? "Playback" : "TranslationTests")
-    let names = ["Phrases", "MotionTrack", "Languages"] + (playback ? ["ReadAloud", "LanguageInput", "Components"] : ["SignMatcher"])
+    let names = ["Phrases", "MotionTrack", "Languages", "SignMatcher"] + (playback ? ["ReadAloud", "LanguageInput", "Components"] : [])
     var args = ["swiftc", "-module-cache-path", build.appendingPathComponent("Checks/Modules").path]
     if playback { args += ["-D", "PLAYBACK_CHECK"] }
     args += names.map { "Awaaz/\($0).swift" }

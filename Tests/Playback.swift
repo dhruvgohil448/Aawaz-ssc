@@ -25,6 +25,21 @@ import Speech
         guard let voice = ReadAloud.voice("en") else { print("Missing Apple English voice"); exit(1) }
         precondition(voice.identifier.hasPrefix("com.apple."))
         let audio = ReadAloud()
+        // Verify the real local voice clock for each of the demo's five clauses.
+        guard let parts = SignMatcher.demoParts(code: "en") else { fatalError("Unable to match demo") }
+        for part in parts {
+            let duration = part.span * SignMatcher.demoPhrase.duration
+            audio.speak(part.words, code: "en", duration: duration)
+            var last = 0.0
+            for _ in 0..<750 where audio.active {
+                try await Task.sleep(for: .milliseconds(20))
+                guard !audio.preparing, let clock = audio.progress else { continue }
+                precondition(clock >= last && clock <= 1)
+                last = clock
+            }
+            precondition(last > 0 && !audio.active && audio.status.isEmpty, "No narration for \(part.words)")
+            print("Narrated", part.words, "within sign interval", part.start, part.end)
+        }
         audio.speak("I need water. My name is Mira.", code: "en", duration: 5)
         for _ in 0..<110 where audio.preparing { try await Task.sleep(for: .milliseconds(100)) }
         guard audio.active else { print("Playback failed", audio.status); exit(1) }

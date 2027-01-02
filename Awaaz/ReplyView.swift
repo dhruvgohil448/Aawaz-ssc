@@ -19,7 +19,7 @@ struct ReplyView: View {
     @State private var step = Step.sign
     @State private var problem = ""
     @State private var demo = false
-    @State private var sample: Task<String?, Never>?
+    @State private var demoParts = [Phrase.SpeechPart]()
     @State private var matching: Task<Void, Never>?
 
     #if os(iOS)
@@ -54,24 +54,16 @@ struct ReplyView: View {
                     setup
                 }
             case .demo:
-                Label("Sample motion · Camera off", systemImage: "video.slash")
-                    .foregroundStyle(Palette.subtle)
-                SignPreview(phrase: SignMatcher.demoPhrase, automatic: true) {
-                    matching?.cancel()
-                    matching = Task {
-                        let text = await sample?.value
-                        guard !Task.isCancelled, step == .demo, phase == .active else { return }
-                        matching = nil
-                        guard let text else {
-                            problem = "The sample could not be matched."
-                            step = .sign
-                            return
-                        }
+                if demoParts.isEmpty || checkedLanguage != settings.listener {
+                    ProgressView("Preparing demo…").frame(maxWidth: .infinity, minHeight: 240)
+                } else {
+                    SignPreview(phrase: SignMatcher.demoPhrase, parts: demoParts,
+                                language: voiceAvailable ? settings.listener : nil) {
+                        guard step == .demo, phase == .active else { return }
+                        let text = demoParts.map(\.words).joined(separator: " ")
                         step = .result(sign: SignMatcher.demoPhrase.text, text: text, language: settings.listener)
-                        audio.speak(text, code: settings.listener)
                     }
                 }
-                if matching != nil { ProgressView("Matching sample…") }
                 backButton
             case .reference:
                 if compactHeight {
@@ -106,7 +98,7 @@ struct ReplyView: View {
             camera.sceneChanged(value)
             if value != .active {
                 audio.stop()
-                if matching != nil { cancelSample(); step = .sign }
+                if step == .demo && demoParts.isEmpty { cancelSample(); step = .sign }
             }
         }
     }
@@ -123,8 +115,7 @@ struct ReplyView: View {
     private func cancelSample() {
         matching?.cancel()
         matching = nil
-        sample?.cancel()
-        sample = nil
+        demoParts = []
     }
 
     private func startDemo() {
@@ -134,10 +125,25 @@ struct ReplyView: View {
         problem = ""
         demo = true
         let language = settings.listener
-        sample = Task.detached(priority: .userInitiated) {
-            SignMatcher.demoSentence(code: language)
-        }
         step = .demo
+        let sample = Task.detached(priority: .userInitiated) {
+            SignMatcher.demoParts(code: language)
+        }
+        matching = Task {
+            let parts = await withTaskCancellationHandler {
+                await sample.value
+            } onCancel: {
+                sample.cancel()
+            }
+            guard !Task.isCancelled, step == .demo else { return }
+            matching = nil
+            guard let parts else {
+                problem = "The sample could not be matched."
+                step = .sign
+                return
+            }
+            demoParts = parts
+        }
     }
 
     private var context: some View {
@@ -163,7 +169,7 @@ struct ReplyView: View {
                 .background(Palette.tint).clipShape(Circle()).accessibilityHidden(true)
             Text(Media.isSimulator ? "Camera-free demo" : "Sign once with your right hand")
                 .font(.system(.title3, design: .rounded, weight: .semibold))
-            Text(Media.isSimulator ? "Watch ten signs, then hear the message." : "Lower your hand when you finish.")
+            Text(Media.isSimulator ? "Watch ten signs with spoken narration." : "Lower your hand when you finish.")
                 .font(.subheadline).foregroundStyle(Palette.subtle)
         }
         .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 8)
@@ -220,7 +226,7 @@ struct ReplyView: View {
         }
         .buttonStyle(ActionStyle(filled: Media.isSimulator))
         .accessibilityIdentifier("reply.demo")
-        .accessibilityHint("Watch ten signs with the camera off, then hear the message.")
+        .accessibilityHint("Watch and hear the message together with the camera off.")
     }
 
     private func start() {
@@ -331,7 +337,7 @@ struct ReplyView: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 16)
             .accessibilityIdentifier("reply.message")
         if demo {
-            Button(action: startDemo) { Label("Replay signs", systemImage: "arrow.counterclockwise") }
+            Button(action: startDemo) { Label("Replay demo", systemImage: "arrow.counterclockwise") }
                 .buttonStyle(ActionStyle(filled: false)).accessibilityIdentifier("reply.replay")
         }
 
@@ -394,95 +400,131 @@ private struct SignExamples: View {
 
 private struct SignPreview: View {
     let phrase: Phrase
-    var automatic = false
+    var parts: [Phrase.SpeechPart] = []
+    var language: String? = nil
     var finished: (() -> Void)? = nil
     @Environment(\.scenePhase) private var phase
     @Environment(\.horizontalSizeClass) private var horizontal
     @Environment(\.dynamicTypeSize) private var size
-    @State private var start: Date?
-    @State private var elapsed = 0.0
+    @StateObject private var narration = ReadAloud()
+    @State private var playing = false
+    @State private var progress = 0.0
     @State private var speed = 1.0
+    @State private var partIndex = 0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: start == nil)) { tick in
-            let time = position(at: tick.date)
-            let state = phrase.position(at: time / phrase.duration)
-            let index = phrase.cues.firstIndex(of: state.cue) ?? 0
-            let title = state.cue.label.prefix(1).uppercased() + state.cue.label.dropFirst()
-            VStack(spacing: 12) {
-                SigningCharacter(cue: state.cue, previous: state.previous,
-                                 elapsed: time - state.cue.start, playbackTime: time)
-                    .aspectRatio(704.0 / 748.0, contentMode: .fit)
-                    .frame(maxWidth: .infinity, alignment: .bottom)
-                    .containerRelativeFrame(.vertical) { height, _ in
-                        // Keep the hands, current cue and scrubber together in a short sheet.
-                        let controls: CGFloat = automatic ? 260 : 300
-                        return min(horizontal == .regular ? 430 : 360, max(240, height - controls))
-                    }
-                    .background { SignBackdrop() }
-                    .padding(.horizontal, size.isAccessibilitySize ? -16 : -24)
-                HStack(spacing: 12) {
-                    Text(title).font(.system(.title2, design: .rounded, weight: .semibold))
-                    if phrase.cues.count > 1 {
-                        Text("\(index + 1) of \(phrase.cues.count)").font(.subheadline.monospacedDigit())
-                            .foregroundStyle(Palette.subtle)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("reply.currentSign")
-                HStack(spacing: 8) {
-                    Button {
-                        if start != nil { pause() }
-                        else {
-                            if elapsed >= phrase.duration { elapsed = 0 }
-                            start = Date()
-                        }
-                    } label: {
-                        Image(systemName: start != nil ? "pause.fill" : (elapsed >= phrase.duration ? "arrow.counterclockwise" : "play.fill"))
-                            .font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(start != nil ? "Pause" : (elapsed >= phrase.duration ? "Replay" : "Play sign"))
-                    .accessibilityIdentifier("reply.reference.play")
-                    Slider(value: Binding(get: { time }, set: { value in
-                        start = nil
-                        elapsed = min(value, phrase.duration - 0.01)
-                    }), in: 0...phrase.duration)
-                    .frame(minHeight: 44)
-                    .accessibilityLabel("Sign position")
-                    .accessibilityValue("Sign \(index + 1) of \(phrase.cues.count)")
-                    Button {
-                        if start != nil {
-                            let now = Date()
-                            elapsed = position(at: now)
-                            start = now
-                        }
-                        speed = speed == 1 ? 0.75 : (speed == 0.75 ? 0.5 : 1)
-                    } label: {
-                        Text(speed == 1 ? "1×" : speed == 0.75 ? "0.75×" : "0.5×")
-                            .font(.subheadline.bold()).fixedSize().padding(.horizontal, 10)
-                            .frame(minWidth: 52, minHeight: 44).background(Palette.tint, in: Capsule())
-                    }
-                    .accessibilityLabel("Change sign speed").accessibilityValue("\(speed.formatted()) times")
-                }.foregroundStyle(Palette.teal).buttonStyle(PressureStyle())
+        let time = progress * phrase.duration
+        let state = phrase.position(at: progress)
+        let index = phrase.cues.firstIndex(of: state.cue) ?? 0
+        let title = state.cue.label.prefix(1).uppercased() + state.cue.label.dropFirst()
+        VStack(spacing: 12) {
+            if !parts.isEmpty {
+                Label(parts[partIndex].words, systemImage: language == nil || (!narration.active && !narration.status.isEmpty)
+                      ? "speaker.slash" : "speaker.wave.2")
+                    .font(.headline).foregroundStyle(Palette.teal)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("reply.narration")
             }
-            .onChange(of: time) { _, value in
-                if value >= phrase.duration, start != nil {
-                    elapsed = phrase.duration
-                    start = nil
-                    finished?()
+            SigningCharacter(cue: state.cue, previous: state.previous,
+                             elapsed: time - state.cue.start, playbackTime: time)
+                .aspectRatio(704.0 / 748.0, contentMode: .fit)
+                .frame(maxWidth: .infinity, alignment: .bottom)
+                .containerRelativeFrame(.vertical) { height, _ in
+                    // Keep the hands, current cue and scrubber together in a short sheet.
+                    let controls: CGFloat = parts.isEmpty ? 300 : 260
+                    return min(horizontal == .regular ? 430 : 360, max(240, height - controls))
+                }
+                .background { SignBackdrop() }
+                .padding(.horizontal, size.isAccessibilitySize ? -16 : -24)
+            HStack(spacing: 12) {
+                Text(title).font(.system(.title2, design: .rounded, weight: .semibold))
+                if phrase.cues.count > 1 {
+                    Text("\(index + 1) of \(phrase.cues.count)").font(.subheadline.monospacedDigit())
+                        .foregroundStyle(Palette.subtle)
                 }
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("reply.currentSign")
+            HStack(spacing: 8) {
+                Button {
+                    if playing { pause() } else { play() }
+                } label: {
+                    Image(systemName: playing ? "pause.fill" : (progress >= 1 ? "arrow.counterclockwise" : "play.fill"))
+                        .font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel(playing ? "Pause" : (progress >= 1 ? "Replay" : "Play sign"))
+                .accessibilityIdentifier("reply.reference.play")
+                Slider(value: Binding(get: { progress }, set: { value in
+                    playing = false
+                    narration.stop()
+                    progress = min(value, 1 - 0.01 / phrase.duration)
+                    partIndex = parts.firstIndex { progress < $0.end } ?? 0
+                }), in: 0...1)
+                .frame(minHeight: 44)
+                .accessibilityLabel("Sign position")
+                .accessibilityValue("Sign \(index + 1) of \(phrase.cues.count)")
+                Button {
+                    speed = speed == 1 ? 0.75 : (speed == 0.75 ? 0.5 : 1)
+                    if !parts.isEmpty {
+                        narration.changeSpeed(speed, at: parts[partIndex].local(progress))
+                    }
+                } label: {
+                    Text(speed == 1 ? "1×" : speed == 0.75 ? "0.75×" : "0.5×")
+                        .font(.subheadline.bold()).fixedSize().padding(.horizontal, 10)
+                        .frame(minWidth: 52, minHeight: 44).background(Palette.tint, in: Capsule())
+                }
+                .accessibilityLabel("Change sign speed").accessibilityValue("\(speed.formatted()) times")
+            }.foregroundStyle(Palette.teal).buttonStyle(PressureStyle())
         }
-        .onAppear { if automatic { start = Date() } }
-        .onChange(of: phase) { _, value in if value != .active { pause() } }
+        .background {
+            if playing { PlaybackClock(advance: advance) }
+        }
+        .onAppear { if !parts.isEmpty && phase == .active { play() } }
+        .onDisappear { playing = false; narration.stop() }
+        .onChange(of: phase) { _, value in
+            if value != .active { playing = false; narration.stop() }
+        }
+        .onChange(of: narration.interrupted) { _, value in
+            if value { playing = false }
+        }
     }
 
-    private func position(at now: Date) -> Double {
-        min(phrase.duration, elapsed + max(0, start.map { now.timeIntervalSince($0) * speed } ?? 0))
+    private func play() {
+        if progress >= 1 { progress = 0; partIndex = 0 }
+        playing = true
+        if narration.active { narration.resume() } else { speakPart() }
+    }
+
+    private func speakPart() {
+        guard let language, !parts.isEmpty else { return }
+        let part = parts[partIndex]
+        narration.speak(part.words, code: language, duration: phrase.duration * part.span,
+                        speed: speed, from: part.local(progress))
     }
 
     private func pause() {
-        elapsed = position(at: Date())
-        start = nil
+        playing = false
+        if narration.preparing { narration.stop() } else { narration.pause() }
+    }
+
+    private func advance(_ delta: Double) {
+        guard playing, !narration.preparing, !narration.interrupted else { return }
+        // Follow the voice while it plays. Finish any longer movement at the
+        // selected speed before starting the next spoken clause.
+        if !parts.isEmpty, let clock = narration.progress {
+            let part = parts[partIndex]
+            progress = min(part.end, part.start + clock * part.span)
+            return
+        }
+        let end = parts.isEmpty ? 1 : parts[partIndex].end
+        progress = min(end, progress + delta * speed / phrase.duration)
+        guard progress >= end else { return }
+        if partIndex + 1 < parts.count {
+            partIndex += 1
+            speakPart()
+        } else {
+            playing = false
+            finished?()
+        }
     }
 }

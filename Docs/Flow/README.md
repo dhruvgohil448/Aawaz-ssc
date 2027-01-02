@@ -29,7 +29,7 @@ Simulator screenshots from iPhone 17 Pro and iPad Pro 11-inch (M5), running iOS 
 
 ## Playback
 
-Select **Sign → Try sign to voice demo**. The ten signs take about 18 seconds at 1×. Each sign has a label and sequence number. Pause or drag the timeline to examine a pose. The result appears after the final sign. A matching installed voice speaks the message in the selected listener language. The demo uses isolated dictionary tracks and does not test continuous camera recognition.
+Select **Sign → Try sign to voice demo**. A matching installed voice speaks each of five phrases as its group of signs starts. The caption follows the listener’s language, and the label below Mira identifies the current sign. Pause or drag the timeline to examine a pose. The complete message appears once, without repeating the audio. The demo uses isolated dictionary tracks and does not test continuous camera recognition.
 
 The conversation player uses the default Apple speaking rate at 1×. Speech and signing use the same playback multiplier. They can finish at different times because spoken language and ISL have different word order and duration.
 
