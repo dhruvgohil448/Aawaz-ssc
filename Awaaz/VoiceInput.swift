@@ -1,11 +1,11 @@
-import AVFoundation
-import Speech
+@preconcurrency import AVFoundation
+@preconcurrency import Speech
 import Combine
 
 /// The audio tap writes only to its own request. Every callback checks the
 /// current utterance before changing UI, including delayed permission answers.
-final class VoiceInput: ObservableObject {
-    enum State: Equatable { case ready, authorizing, recording, finishing, completed, failed }
+@MainActor final class VoiceInput: ObservableObject {
+    enum State: Equatable { case ready, authorizing, starting, recording, finishing, completed, failed }
     @Published private(set) var state: State = .ready
     @Published private(set) var words = ""
     @Published private(set) var problem = ""
@@ -27,14 +27,14 @@ final class VoiceInput: ObservableObject {
             beginCapture(run)
         } else if background {
             cancel()
-        } else if !active && state == .recording {
+        } else if !active && (state == .recording || state == .starting) {
             fail("Recording stopped when Awaaz became inactive. Try again or type.")
         }
     }
 
     // Probe installed local recognizers only. Multiple regions of one language
     // count as a single candidate, with the Indian locale preferred.
-    private static func localChoices(for language: String) -> [(String, SFSpeechRecognizer)] {
+    nonisolated private static func localChoices(for language: String) -> [(String, SFSpeechRecognizer)] {
         let locales = SFSpeechRecognizer.supportedLocales().sorted { $0.identifier < $1.identifier }
         let priorities = ["hi", "mr", "en"]
         let codes = Set(locales.compactMap { $0.language.languageCode?.identifier })
@@ -54,7 +54,18 @@ final class VoiceInput: ObservableObject {
         return choices
     }
 
-    static var availableCodes: [String] { localChoices(for: "auto").map(\.0) }
+    private static let discovery = DispatchQueue(label: "Awaaz.SpeechDiscovery", qos: .userInitiated)
+    static var needsPermission: Bool {
+        AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined ||
+            SFSpeechRecognizer.authorizationStatus() == .notDetermined
+    }
+
+    static func discover(_ completion: @escaping ([String]) -> Void) {
+        discovery.async {
+            let codes = localChoices(for: "auto").map(\.0)
+            DispatchQueue.main.async { completion(codes) }
+        }
+    }
 
     static var accessBlocked: Bool {
         let mic = AVCaptureDevice.authorizationStatus(for: .audio)
@@ -95,7 +106,23 @@ final class VoiceInput: ObservableObject {
     private func beginCapture(_ run: UUID) {
         guard token == run, applicationActive, state == .authorizing else { return }
         authorizedRun = nil
-        choices = Self.localChoices(for: language)
+        state = .starting
+        let requested = language
+        Self.discovery.async { [weak self] in
+            let available = Self.localChoices(for: requested)
+            DispatchQueue.main.async {
+                guard let self, self.token == run, self.state == .starting, self.applicationActive else { return }
+                self.choices = available
+                self.prepareInput(run)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+            guard let self, self.token == run, self.state == .starting else { return }
+            self.fail("The microphone didn’t start. Check your input and try again.")
+        }
+    }
+
+    private func prepareInput(_ run: UUID) {
         guard choices.count >= (language == "auto" ? 2 : 1) else {
             fail(language == "auto" ? "Auto needs two on-device speech languages. Choose one language or type." :
                     "No on-device speech for " + Languages.name(language) + ". Choose another language or type.")
@@ -105,7 +132,7 @@ final class VoiceInput: ObservableObject {
         #if os(iOS)
         let center = NotificationCenter.default
         let stop: () -> Void = { [weak self] in
-            guard let self, self.token == run, self.state == .recording else { return }
+            guard let self, self.token == run, self.state == .recording || self.state == .starting else { return }
             self.fail("Recording interrupted. Check your microphone and try again.")
         }
         center.publisher(for: AVAudioSession.interruptionNotification)
@@ -114,20 +141,16 @@ final class VoiceInput: ObservableObject {
                     stop()
                 }
             }.store(in: &interruptions)
+        center.publisher(for: AVAudioSession.mediaServicesWereResetNotification)
+            .receive(on: DispatchQueue.main).sink { _ in stop() }.store(in: &interruptions)
         center.publisher(for: AVAudioSession.routeChangeNotification)
             .receive(on: DispatchQueue.main).sink { note in
                 if note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
                     stop()
                 }
             }.store(in: &interruptions)
-        AudioRoute.activate(run, recording: true) { [weak self] ready in
-            guard let self, self.token == run else { return }
-            guard ready, self.applicationActive else { self.fail("Microphone unavailable. Try again."); return }
-            self.startInput(run)
-        }
-        #else
-        startInput(run)
         #endif
+        startInput(run)
     }
 
     private func startInput(_ run: UUID) {
@@ -139,27 +162,67 @@ final class VoiceInput: ObservableObject {
     private var choices = [(String, SFSpeechRecognizer)]()
     private var candidates = [SpeechCandidate]()
     private var attempt = UUID()
+    private var decodeDeadline = Date.distantPast
+
+    private func activateAudio(_ run: UUID, fallbackMessage: String,
+                               cleanup: (@Sendable () -> Void)? = nil,
+                               work: @escaping @Sendable () throws -> String?) {
+        let report: @Sendable (String) -> Void = { [weak self] reason in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.token == run else { return }
+                self.fail(reason)
+            }
+        }
+        AudioRoute.enqueue {
+            dispatchPrecondition(condition: .notOnQueue(.main))
+            #if os(iOS)
+            guard AudioRoute.activate(run, recording: true) else {
+                cleanup?()
+                report("Microphone unavailable. Try again.")
+                return
+            }
+            #endif
+            let problem: String?
+            do { problem = try work() }
+            catch { problem = fallbackMessage }
+            if let problem {
+                cleanup?()
+                #if os(iOS)
+                AudioRoute.release(run)
+                #endif
+                report(problem)
+            }
+        }
+    }
 
     private func record(_ run: UUID) {
-        do {
-            let url = LocalAudio.temporaryFile(id: run, extension: "wav")
-            recordingURL = url
+        let url = LocalAudio.temporaryFile(id: run, extension: "wav")
+        recordingURL = url
+        activateAudio(run, fallbackMessage: "Microphone unavailable. Try typing.",
+                      cleanup: { try? FileManager.default.removeItem(at: url) }) { [weak self] in
             let input = try AVAudioRecorder(url: url, settings: [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000,
                 AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16
             ])
-            recorder = input
-            guard input.record(forDuration: 55) else { fail("Microphone unavailable."); return }
-            state = .recording
-            DispatchQueue.main.asyncAfter(deadline: .now() + 55) { [weak self] in
-                if self?.token == run { self?.finish() }
+            guard input.record() else { return "Microphone unavailable." }
+            DispatchQueue.main.async {
+                guard let self, self.token == run, self.applicationActive, self.state == .starting else {
+                    Self.disposeAudio(engine: nil, removeTap: false, recorder: input, file: url, run: run)
+                    return
+                }
+                self.recorder = input
+                self.state = .recording
+                DispatchQueue.main.asyncAfter(deadline: .now() + 55) { [weak self] in
+                    if self?.token == run { self?.finish() }
+                }
             }
-        } catch { fail("Microphone unavailable. Try typing.") }
+            return nil
+        }
     }
 
     private func decode(_ index: Int, _ run: UUID) {
         guard token == run, let file = recordingURL else { return }
-        guard index < choices.count else {
+        guard index < choices.count, Date() < decodeDeadline else {
             guard candidates.count >= 2, let winner = SpeechCandidate.select(candidates) else {
                 words = ""
                 fail("Couldn’t identify the language reliably. Choose a language and try again.")
@@ -186,7 +249,7 @@ final class VoiceInput: ObservableObject {
             self.task?.cancel()
             self.decode(index + 1, run)
         }
-        task = local.recognitionTask(with: input) { [weak self] result, error in
+        task = local.recognitionTask(with: input) { @Sendable [weak self] result, error in
             guard error != nil || result?.isFinal == true else { return }
             DispatchQueue.main.async {
                 guard let self, self.attempt == id else { return }
@@ -205,45 +268,53 @@ final class VoiceInput: ObservableObject {
             fail("Local speech recognition is unavailable.")
             return
         }
-        do {
-            let engine = AVAudioEngine()
-            self.engine = engine
-            let input = engine.inputNode
-            let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else {
-                fail("No active microphone was found.")
-                return
-            }
-            let buffer = SFSpeechAudioBufferRecognitionRequest()
-            buffer.requiresOnDeviceRecognition = true
-            buffer.shouldReportPartialResults = true
-            request = buffer
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { data, _ in
-                buffer.append(data)
-            }
-            tapInstalled = true
-            task = recognizer.recognitionTask(with: buffer) { [weak self] result, error in
-                let text = result?.bestTranscription.formattedString
-                let final = result?.isFinal == true
-                DispatchQueue.main.async {
-                    guard let self, self.token == run else { return }
+        let buffer = SFSpeechAudioBufferRecognitionRequest()
+        buffer.requiresOnDeviceRecognition = true
+        buffer.shouldReportPartialResults = true
+        request = buffer
+        task = recognizer.recognitionTask(with: buffer) { @Sendable [weak self] result, error in
+            let text = result?.bestTranscription.formattedString
+            let final = result?.isFinal == true
+            DispatchQueue.main.async {
+                guard let self, self.token == run else { return }
+                if let text, !text.isEmpty { self.words = text }
+                if error != nil {
+                    self.fail("Transcription stopped. Try again or edit the words by choosing Type instead.")
+                } else if final {
                     if let text, !text.isEmpty { self.words = text }
-                    if error != nil {
-                        self.fail("Transcription stopped. Try again or edit the words by choosing Type instead.")
-                    } else if final {
-                        self.words = text ?? ""
-                        self.complete()
-                    }
+                    self.complete()
                 }
             }
-            engine.prepare()
-            try engine.start()
-            state = .recording
-            DispatchQueue.main.asyncAfter(deadline: .now() + 55) { [weak self] in
-                if self?.token == run { self?.finish() }
+        }
+        activateAudio(run, fallbackMessage: "The microphone couldn’t start. Please type or use the demo.") { [weak self] in
+            let engine = AVAudioEngine()
+            let input = engine.inputNode
+            let format = input.outputFormat(forBus: 0)
+            guard format.sampleRate > 0, format.channelCount > 0 else { return "No active microphone was found." }
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { data, _ in
+                guard data.frameLength > 0 else { return }
+                buffer.append(data)
             }
-        } catch {
-            fail("The microphone couldn’t start. Please type or use the demo.")
+            do {
+                engine.prepare()
+                try engine.start()
+            } catch {
+                input.removeTap(onBus: 0)
+                throw error
+            }
+            DispatchQueue.main.async {
+                guard let self, self.token == run, self.applicationActive, self.state == .starting else {
+                    Self.disposeAudio(engine: engine, removeTap: true, recorder: nil, file: nil, run: run)
+                    return
+                }
+                self.engine = engine
+                self.tapInstalled = true
+                self.state = .recording
+                DispatchQueue.main.asyncAfter(deadline: .now() + 55) { [weak self] in
+                    if self?.token == run { self?.finish() }
+                }
+            }
+            return nil
         }
     }
 
@@ -251,29 +322,50 @@ final class VoiceInput: ObservableObject {
         guard state == .recording else { return }
         let run = token
         state = .finishing
-        recorder?.stop()
-        stopAudio()
-        if recorder != nil {
-            decode(0, run)
-            return
-        }
-        request?.endAudio()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-            if self?.token == run { self?.fail("No final transcript arrived. Try again or choose Type instead.") }
+        let activeRecorder = recorder
+        recorder = nil
+        let activeRequest = request
+        stopAudio(releaseRun: run, recorder: activeRecorder) { [weak self] in
+            guard let self, self.token == run else { return }
+            if activeRecorder != nil {
+                self.decodeDeadline = Date().addingTimeInterval(20)
+                self.decode(0, run)
+                return
+            }
+            activeRequest?.endAudio()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+                if self?.token == run { self?.fail("No final transcript arrived. Try again or choose Type instead.") }
+            }
         }
     }
 
-    private func stopAudio() {
+    private func stopAudio(releaseRun run: UUID, recorder: AVAudioRecorder? = nil,
+                           removeFile: URL? = nil, completion: (() -> Void)? = nil) {
         interruptions.removeAll()
-        engine?.stop()
-        if tapInstalled {
-            engine?.inputNode.removeTap(onBus: 0)
-            tapInstalled = false
-        }
+        let activeEngine = engine
+        let hadTap = tapInstalled
         engine = nil
-        #if os(iOS)
-        AudioRoute.release(token)
-        #endif
+        tapInstalled = false
+        Self.disposeAudio(engine: activeEngine, removeTap: hadTap,
+                          recorder: recorder, file: removeFile, run: run, completion: completion)
+    }
+
+    nonisolated private static func disposeAudio(engine: AVAudioEngine?, removeTap: Bool,
+                                     recorder: AVAudioRecorder?, file: URL?,
+                                     run: UUID, completion: (() -> Void)? = nil) {
+        AudioRoute.enqueue {
+            dispatchPrecondition(condition: .notOnQueue(.main))
+            recorder?.stop()
+            engine?.stop()
+            if removeTap { engine?.inputNode.removeTap(onBus: 0) }
+            if let file { try? FileManager.default.removeItem(at: file) }
+            #if os(iOS)
+            AudioRoute.release(run)
+            #endif
+            if let completion {
+                DispatchQueue.main.async { completion() }
+            }
+        }
     }
 
     private func complete() {
@@ -300,13 +392,14 @@ final class VoiceInput: ObservableObject {
     func cancel() {
         authorizedRun = nil
         attempt = UUID()
-        recorder?.stop()
-        if let file = recordingURL { try? FileManager.default.removeItem(at: file) }
+        let ending = token
+        let activeRecorder = recorder
+        let file = recordingURL
         recordingURL = nil
         recorder = nil
         choices.removeAll()
         candidates.removeAll()
-        stopAudio()
+        stopAudio(releaseRun: ending, recorder: activeRecorder, removeFile: file)
         token = UUID()
         task?.cancel()
         request = nil
@@ -316,5 +409,10 @@ final class VoiceInput: ObservableObject {
         recognized = nil
         problem = ""
         state = .ready
+    }
+
+    deinit {
+        Self.disposeAudio(engine: engine, removeTap: tapInstalled,
+                          recorder: recorder, file: recordingURL, run: token)
     }
 }

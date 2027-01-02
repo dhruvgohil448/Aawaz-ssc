@@ -44,17 +44,44 @@ enum SignMatcher {
 
     private static let templates = vocabulary.map { ($0, reference($0)) }
 
+    // The guided sample has two extra dictionary signs. Keep them out of
+    // live recognition and retain them as distractors for camera input.
+    private static let sampleTemplates = ["I", "Need"].map { ($0, reference($0)) }
     private static let distractors: [[SignFrame]] = {
-        let known = Set(vocabulary.map { $0.lowercased() })
+        let known = Set((vocabulary + sampleTemplates.map(\.0)).map { $0.lowercased() })
         return Phrase.dictionaryWords.filter { !known.contains($0) }.map(reference).filter { $0.count >= 6 }
     }()
 
     // Banded dynamic time warping allows a different signing speed without
     // matching a single frame to an entire sign.
     static func match(_ frames: [SignFrame]) -> String? {
+        match(frames, guided: false)
+    }
+
+    static let demoPhrase = Phrase.translate("Hello! I need water. Thank you.")!
+
+    // Compare isolated tracks, not a continuous camera utterance. Only speak
+    // the phrasebook translation if the entire sequence was recognized.
+    static func demoSentence(code: String) -> String? {
+        var matches = [String]()
+        for cue in demoPhrase.cues {
+            guard !Task.isCancelled, let word = match(reference(cue.label), guided: true) else { return nil }
+            matches.append(word)
+        }
+        guard matches == ["Hello", "I", "Water", "Need", "Thank you"],
+              let greeting = translation("Hello", code: code),
+              let request = translation("I need water", code: code),
+              let thanks = translation("Thank you", code: code) else { return nil }
+        let stop = code == "ur" ? "۔" : "."
+        return greeting + "! " + request + stop + " " + thanks + stop
+    }
+
+    private static func match(_ frames: [SignFrame], guided: Bool) -> String? {
+        // The guided tracks are already segmented. Only live capture requires
+        // a vertical arm raise (the recorded Need sign moves horizontally).
         guard (6...60).contains(frames.count),
               let top = frames.map({ $0.wrist.y }).min(),
-              let bottom = frames.map({ $0.wrist.y }).max(), bottom - top > 40 else { return nil }
+              let bottom = frames.map({ $0.wrist.y }).max(), guided || bottom - top > 40 else { return nil }
         func score(_ track: [SignFrame]) -> Double {
             guard track.count >= 6 else { return .infinity }
             var costs = Array(repeating: Double.infinity, count: track.count + 1)
@@ -71,7 +98,8 @@ enum SignMatcher {
             }
             return costs[track.count] / Double(frames.count + track.count)
         }
-        let scores = templates.map { ($0.0, score($0.1)) }.sorted { $0.1 < $1.1 }
+        let candidates = guided ? templates + sampleTemplates : templates
+        let scores = candidates.map { ($0.0, score($0.1)) }.sorted { $0.1 < $1.1 }
         guard scores.count >= 2, scores[0].1 < 0.43,
               scores[1].1 - scores[0].1 > 0.13, scores[0].1 < scores[1].1 * 0.75 else { return nil }
         // A good match among seven choices may be an even better match to
@@ -83,7 +111,8 @@ enum SignMatcher {
             }
             return result
         }
-        let shortlist = distractors.map { ($0, coarse($0)) }.sorted { $0.1 < $1.1 }.prefix(12)
+        let other = guided ? distractors : distractors + sampleTemplates.map(\.1)
+        let shortlist = other.map { ($0, coarse($0)) }.sorted { $0.1 < $1.1 }.prefix(12)
         guard shortlist.allSatisfy({ score($0.0) > scores[0].1 + 0.06 }) else { return nil }
         return scores[0].0
     }

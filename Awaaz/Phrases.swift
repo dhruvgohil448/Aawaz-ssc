@@ -124,6 +124,7 @@ struct Phrase: Identifiable, Equatable {
 
     static let all = ["Hello, how are you?", "Hello!", "How are you?", "Thank you."].compactMap(translate)
     static let greeting = translate("Hello!")!
+    static let introduction = translate("Hello, how are you?")!
 
     static let replies = [
         "I’m good, thank you.", "Thank you.", "Hello!",

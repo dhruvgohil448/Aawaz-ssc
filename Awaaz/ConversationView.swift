@@ -10,19 +10,19 @@ struct ConversationView: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.scenePhase) private var phase
-    @State private var entered = false
-    @State private var quickStart = false
+    @Environment(\.isEnabled) private var enabled
     @State private var openSigning = false
     @StateObject private var languages = LanguageSettings()
     @StateObject private var audio = ReadAloud()
     @State private var language = "en"
     @AppStorage("readSentences") private var readSentences = true
     @State private var startAfterDismiss = false
-    @State private var phrase = Phrase.greeting
-    @State private var sentence = Phrase.greeting.text
+    @State private var phrase = Phrase.introduction
+    @State private var sentence = Phrase.introduction.text
     @State private var source = "English"
     @State private var progress = 0.0
     @State private var preview = true
+    @State private var introduced = false
     @State private var example = true
     private struct Reply: Identifiable {
         let id: UUID
@@ -30,7 +30,7 @@ struct ConversationView: View {
     }
     @State private var replies = [Reply]()
     @State private var history = [String]()
-    @State private var speechParts = Phrase.greeting.speechParts(Phrase.greeting.text, language: "en")
+    @State private var speechParts = Phrase.introduction.speechParts(Phrase.introduction.text, language: "en")
     @State private var speechIndex = 0
     @State private var speed = 1.0
     @State private var playing = false
@@ -39,99 +39,56 @@ struct ConversationView: View {
     @State private var returnToIntro = false
     @State private var confirmingClear = false
 
+    @State private var detailsHeight: CGFloat = 260
+    @State private var playerHeight: CGFloat = 108
+
     var body: some View {
         GeometryReader { geo in
-            let width = geo.size.width
-            let height = geo.size.height
             let divided = geo.hasActiveDivision
-            let wide = width >= 550 && width > height && !size.isAccessibilitySize
-            let compact = height < 680
-            let margin: CGFloat = width < 360 ? 14 : width >= 650 ? 28 : 19
-            if !entered {
-                Button {
-                    entered = true
-                    quickStart = true
-                    present(.speak)
-                } label: {
-                    Image(systemName: "mic.fill").font(.system(size: 62, weight: .medium))
-                        .foregroundStyle(.white).frame(width: 148, height: 148)
-                        .background(Palette.solid, in: Circle())
-                        .shadow(color: Palette.teal.opacity(0.22), radius: 18, y: 8)
-                        .padding(19).background(Palette.halo.opacity(0.55), in: Circle())
-                }
-                .buttonStyle(PressureStyle())
-                .accessibilityLabel("Start listening")
-                .accessibilityHint("Opens speech input, typing and sign to voice.")
-                .accessibilityIdentifier("home.mic")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if expanded && !divided {
+            let wide = geo.size.width >= 550 && geo.size.width > geo.size.height && !size.isAccessibilitySize
+            if expanded && !divided {
                 ScrollView {
-                    VStack(spacing: 8) {
-                        stage(height: max(160, height - 124))
-                        playback.frame(maxWidth: 740)
+                    VStack(spacing: 0) {
+                        let available = geo.size.height - playerHeight
+                        let extra = max(0, available - geo.size.width * 748 / 704)
+                        stage(height: max(180, available - extra / 2), expandable: true)
+                        player.padding(.horizontal, 20).frame(maxWidth: 680)
+                            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { playerHeight = $0 }
                     }
-                    .padding(.horizontal, margin).padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, minHeight: height)
                 }.scrollBounceBehavior(.basedOnSize)
-            } else if divided || wide {
-                ConversationPanes(divided: divided) {
+                    .background(alignment: .top) { topInset }
+            } else if divided {
+                ConversationPanes(divided: true) {
                     GeometryReader { pane in
-                        let h = pane.size.height
-                        VStack(spacing: 6) {
-                            stage(height: max(115, min(710, h - (h < 460 || divided ? 67 : 122))),
-                                  expandable: !divided)
-                            if h >= 460 && !divided { playback }
-                        }
-                        .frame(maxWidth: .infinity, minHeight: h)
+                        stage(height: pane.size.height, expandable: false)
                     }
                 } controls: {
-                    GeometryReader { pane in
-                        ScrollView {
-                            VStack(spacing: compact ? 10 : 20) {
-                                header
-                                if !compact { Spacer(minLength: 0) }
-                                transcript
-                                if height < 460 || divided { playback }
-                                buttons
-                                if !compact { Spacer(minLength: 0) }
-                            }
-                            .padding(.vertical, compact ? 6 : 20)
-                            .frame(maxWidth: 450, minHeight: pane.size.height)
-                            .frame(maxWidth: .infinity)
-                        }.scrollBounceBehavior(.basedOnSize)
-                    }
+                    column(showStage: false)
                 }
-                .padding(.horizontal, compact ? 12 : margin)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if wide {
+                HStack(alignment: .top, spacing: 0) {
+                    stage(height: geo.size.height + geo.safeAreaInsets.bottom, expandable: true)
+                    column(showStage: false)
+                }
+                .frame(height: geo.size.height, alignment: .top)
             } else {
-                // Budget for the complete dock, transcript and seek controls
-                // even on 667-point displays. Longer conversations can scroll.
-                let controls: CGFloat = (compact ? 403 : 432) + (language == "en" ? 0 : 31)
-                let stageHeight = min(680, max(151, height - controls), (width - 2 * margin) * 1.06)
-                ScrollView {
-                    VStack(spacing: height < 590 ? 4 : (compact ? 8 : 12)) {
-                        header
-                        stage(height: stageHeight)
-                        playback
-                        transcript
-                        buttons
-                    }
-                    .padding(.horizontal, margin).padding(.vertical, height < 590 ? 3 : (compact ? 6 : 12))
-                    .frame(maxWidth: 730, minHeight: height)
-                    .frame(maxWidth: .infinity)
-                }.scrollBounceBehavior(.basedOnSize)
+                column(showStage: true).background(alignment: .top) { topInset }
             }
         }
-        .background(Sky())
+        .background(Palette.paper.ignoresSafeArea())
+        .task(id: enabled && phase == .active) {
+            guard enabled, phase == .active, !introduced else { return }
+            introduced = true
+            guard !reduced, example, preview, dialog == nil else { return }
+            playFromStart()
+        }
         .onDisappear { playing = false; audio.stop() }
         #if DEBUG
         .onAppear {
-            if CommandLine.arguments.contains("--skip-welcome") { entered = true }
             if let mode = UserDefaults.standard.string(forKey: "PreviewSheet") { dialog = Dialog(rawValue: mode) }
         }
         #endif
         .sheet(item: $dialog, onDismiss: {
-            quickStart = false
             if openSigning { openSigning = false; dialog = .reply }
             else if returnToIntro { returnToIntro = false; restart() }
             else if startAfterDismiss {
@@ -154,7 +111,7 @@ struct ConversationView: View {
                     InputView(initial: item == .info ? .about : (item == .type || item == .edit ? .type : .speech),
                               sentence: item == .edit ? sentence : "",
                               language: item == .edit ? (language == "zxx" ? "auto" : language) : languages.selection,
-                              autoStart: quickStart, sign: { openSigning = true; dialog = nil }, submit: accept) {
+                              sign: { openSigning = true; dialog = nil }, submit: accept) {
                         returnToIntro = true
                         dialog = nil
                     }
@@ -185,171 +142,337 @@ struct ConversationView: View {
         .onChange(of: phase) { _, value in
             if value != .active { playing = false; audio.stop() }
         }
+        .onChange(of: reduced) { _, enabled in
+            if enabled { playing = false; audio.stop() }
+        }
         .onChange(of: audio.interrupted) { _, interrupted in
             if interrupted { playing = false }
         }
     }
 
+    // The scrolling stage is clipped at the safe area. Continue its color under the status bar.
+    private var topInset: some View {
+        Palette.sky.frame(height: 1).background(Palette.sky.ignoresSafeArea(edges: .top))
+    }
+
+    // Keep the input controls within reach even as the transcript grows.
+    // In accessibility sizes they join the scroll content to leave room for text.
+    private func column(showStage: Bool) -> some View {
+        GeometryReader { bounds in
+            let compact = bounds.size.height < (showStage ? 680 : 470)
+            let inset: CGFloat = bounds.size.width < 370 ? 16 : bounds.size.width > 600 ? 40 : 24
+            let inlineActions = size.isAccessibilitySize || (!showStage && bounds.size.height > 540)
+            VStack(spacing: 0) {
+                GeometryReader { viewport in
+                    ScrollViewReader { scroll in
+                        ScrollView {
+                            VStack(spacing: 0) {
+                                if showStage {
+                                    let available = viewport.size.height
+                                    stage(height: max(min(available * 0.56, 320), available - detailsHeight),
+                                          expandable: true)
+                                        .id("stage")
+                                }
+                                VStack(spacing: 0) {
+                                    player
+                                    Divider()
+                                    transcript
+                                    if inlineActions { actions(compact: false) }
+                                }
+                                .padding(.horizontal, inset)
+                                .frame(maxWidth: 660)
+                                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { detailsHeight = $0 }
+                            }
+                            .frame(maxWidth: .infinity, minHeight: viewport.size.height,
+                                   alignment: showStage ? .top : .center)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .onChange(of: sentence) { _, _ in
+                            if showStage { scroll.scrollTo("stage", anchor: .top) }
+                        }
+                    }
+                }
+                if !inlineActions {
+                    actions(compact: compact).padding(.horizontal, inset).frame(maxWidth: 520)
+                }
+            }
+        }
+    }
+
     private var header: some View {
-        HStack(spacing: 6) {
-            Wordmark().dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        HStack(spacing: 8) {
+            Wordmark()
             Spacer(minLength: 0)
-            CircleControl(icon: readSentences ? "speaker.wave.2.fill" : "speaker.slash.fill",
-                          name: readSentences ? "Mute playback" : "Enable voice playback") {
+            iconButton(readSentences ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                       readSentences ? "Mute playback" : "Enable voice playback") {
                 readSentences.toggle()
                 if !readSentences { audio.stop() }
                 else if playing { readSentence() }
             }
-            CircleControl(icon: "info.circle", name: "About Awaaz and example phrases") { present(.info) }
+            iconButton("info.circle", "About Awaaz and example phrases") { present(.info) }
         }
     }
 
+    private func iconButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: size.isAccessibilitySize ? 24 : 18, weight: .medium))
+                .frame(width: 44, height: 44)
+                .background(Palette.paper.opacity(0.82), in: Circle())
+                .contentShape(Rectangle())
+        }.buttonStyle(PressureStyle()).accessibilityLabel(label).help(label)
+    }
+
     private var transcript: some View {
-        let row = size.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(spacing: 8))
-        return VStack(alignment: .leading, spacing: 10) {
-            row {
-                Label(example ? "Example" : source, systemImage: source == "Typed text" ? "keyboard" : "waveform")
-                    .font(.subheadline.bold()).foregroundStyle(Palette.teal)
-                if !size.isAccessibilitySize { Spacer() }
-                Text(Languages.name(language)).font(.caption).foregroundStyle(Palette.subtle)
-                    .accessibilityIdentifier("conversation.language")
-            }.accessibilityElement(children: .contain)
+        VStack(alignment: .leading, spacing: 4) {
             if !history.isEmpty {
                 DisclosureGroup("Earlier messages") {
                     ForEach(history.indices, id: \.self) { i in
-                        Text(history[i]).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 5)
+                        Text(history[i]).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
                     }
-                }.font(.subheadline)
+                }.font(.subheadline).frame(minHeight: 44)
             }
-            row {
-                Text(sentence).font(.system(.title2, design: .rounded, weight: .semibold))
-                    .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-                    .accessibilityIdentifier("conversation.message")
-                HStack(spacing: 8) {
-                    if !example || !replies.isEmpty || !history.isEmpty {
-                        Button {
-                            playing = false
-                            audio.stop()
-                            confirmingClear = true
-                        } label: {
-                            Image(systemName: "trash").foregroundStyle(Palette.teal).frame(width: 44, height: 44).contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Clear conversation")
-                        .alert("Clear this conversation?", isPresented: $confirmingClear) {
-                            Button("Clear conversation", role: .destructive, action: clearConversation)
-                                .accessibilityIdentifier("confirm.clear")
-                            Button("Cancel", role: .cancel) {}
-                        } message: {
-                            Text("All messages and replies will be removed.")
-                        }
+            HStack(spacing: 4) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        origin
+                        Text("·").accessibilityHidden(true)
+                        languageLabel
+                    }.fixedSize()
+                    VStack(alignment: .leading, spacing: 4) {
+                        origin
+                        languageLabel
                     }
-                    Button { present(.edit) } label: {
-                        Image(systemName: "square.and.pencil").foregroundStyle(Palette.teal).frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.accessibilityLabel("Edit sentence")
+                }.font(.subheadline.weight(.medium))
+                Spacer(minLength: 0)
+                if !example || !replies.isEmpty || !history.isEmpty {
+                    iconButton("trash", "Clear conversation") {
+                        playing = false
+                        audio.stop()
+                        confirmingClear = true
+                    }
+                    .alert("Clear this conversation?", isPresented: $confirmingClear) {
+                        Button("Clear conversation", role: .destructive, action: clearConversation)
+                            .accessibilityIdentifier("confirm.clear")
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("All messages and replies will be removed.")
+                    }
                 }
-            }
+                iconButton("square.and.pencil", "Edit sentence") { present(.edit) }
+            }.foregroundStyle(Palette.subtle)
+            Text(sentence).font(.system(.title, design: .rounded, weight: .semibold))
+                .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                .accessibilityIdentifier("conversation.message")
             if language != "en" && language != "zxx" {
-                Text(phrase.text).foregroundStyle(Palette.subtle).accessibilityIdentifier("conversation.translation")
+                Text(phrase.text).font(.title3).foregroundStyle(Palette.subtle)
+                    .textSelection(.enabled).accessibilityIdentifier("conversation.translation")
+            }
+            if example && replies.isEmpty {
+                sample
+            } else {
+                Text("Indian Sign Language · " + phrase.summary)
+                    .font(.subheadline).foregroundStyle(Palette.subtle).padding(.top, 6)
+            }
+            if !audio.status.isEmpty && !audio.active {
+                Text(audio.status).font(.subheadline).foregroundStyle(Palette.subtle)
             }
             ForEach(replies) { message in
-                Divider()
-                Text(message.text).frame(maxWidth: .infinity, alignment: .trailing).textSelection(.enabled)
+                Divider().padding(.vertical, 10)
+                Text(message.text).font(.title3.weight(.medium))
+                    .frame(maxWidth: .infinity, alignment: .trailing).textSelection(.enabled)
             }
-        }.accessibilityElement(children: .contain)
-            .padding(16).background(Palette.surface.opacity(0.9), in: RoundedRectangle(cornerRadius: 25))
+        }
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var origin: some View {
+        Text(example ? "Example" : source).foregroundStyle(Palette.teal)
+    }
+
+    private var languageLabel: some View {
+        Text(Languages.name(language)).accessibilityIdentifier("conversation.language")
+    }
+
+    private var sample: some View {
+        Button {
+            guard let water = Phrase.translate("I need water") else { return }
+            audio.stop()
+            playing = false
+            accept(water, water.text, "Offline example", "en")
+            startAfterDismiss = false
+            if !reduced { playFromStart() }
+        } label: {
+            HStack(spacing: 6) {
+                Text("Try “I need water”")
+                Image(systemName: "arrow.right.circle.fill").accessibilityHidden(true)
+            }
+            .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.teal)
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(PressureStyle()).accessibilityIdentifier("home.sample")
     }
 
     private var motion: some View {
-        let displayTime = preview ? 0.42 : progress
+        let displayTime = preview ? 0.42 * phrase.cues[0].duration / phrase.duration : progress
         let (cue, _, previous) = phrase.position(at: displayTime)
         return SigningCharacter(cue: cue, previous: previous,
                                 elapsed: displayTime * phrase.duration - cue.start,
                                 playbackTime: progress * phrase.duration)
-            .accessibilityElement().accessibilityLabel("Mira signing " + cue.label)
+    }
+
+    private func stage(height: CGFloat, expandable: Bool) -> some View {
+        VStack(spacing: 8) {
+            if !expanded || !expandable {
+                header.padding(.horizontal, 20).padding(.top, 8)
+            }
+            // Match the signing canvas so the torso always meets the stage edge.
+            motion
+                .aspectRatio(704.0 / 748.0, contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .background { SignBackdrop().ignoresSafeArea(edges: .horizontal) }
+                .overlay(alignment: .bottomTrailing) {
+                    if expandable {
+                        iconButton(expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                   expanded ? "Shrink player" : "Expand player") {
+                            expanded.toggle()
+                        }.padding(16)
+                    }
+                }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .background(Palette.sky.ignoresSafeArea())
+    }
+
+    private var player: some View {
+        VStack(spacing: 8) {
+            let cue = phrase.position(at: progress).cue
+            caption(cue)
+                .font(.headline).multilineTextAlignment(.center)
+                .foregroundStyle(Palette.teal)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 34)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(cueDescription(cue))
+                .accessibilityIdentifier("conversation.cue")
+            playback
+        }
+        .padding(.vertical, 12)
+    }
+
+    private func cueDescription(_ cue: Phrase.Cue) -> String {
+        switch cue.motion {
+        case .letter(let letter, let index, let count):
+            return "Fingerspelling \(cue.label), \(letter), letter \(index) of \(count)"
+        case .text: return "\(cue.label), text only"
+        case .sign: return "Mira signing \(cue.label)"
+        }
+    }
+
+    private func cueTitle(_ cue: Phrase.Cue) -> String {
+        cue.label.prefix(1).uppercased() + cue.label.dropFirst()
     }
 
     @ViewBuilder private func caption(_ cue: Phrase.Cue) -> some View {
         switch cue.motion {
         case .letter(let letter, let index, let count):
-            HStack(spacing: 9) {
-                Text(String(letter)).foregroundStyle(Palette.teal)
-                Text(phrase.text).lineLimit(2).truncationMode(.middle)
+            HStack(spacing: 10) {
+                Text(String(letter)).font(.title3.bold())
+                Text(cue.label).lineLimit(2).truncationMode(.middle)
                 Text("\(index)/\(count)").font(.caption.monospacedDigit()).foregroundStyle(Palette.subtle)
-            }.accessibilityElement(children: .combine)
+            }
         case .text: Text("\(cue.label) · Text only")
-        default: Text(phrase.text).lineLimit(2).minimumScaleFactor(0.75).truncationMode(.tail)
-        }
-    }
-
-    private func stage(height: CGFloat, expandable: Bool = true) -> some View {
-        VStack(spacing: 6) {
-            ZStack {
-                Circle().fill(Palette.halo.opacity(0.48)).overlay(Circle().stroke(Palette.halo.opacity(0.9)))
-                    .padding(5)
-                motion
-            }
-            .frame(height: height)
-            .clipShape(RoundedRectangle(cornerRadius: 32))
-            .overlay(alignment: .topTrailing) {
-                if expandable {
-                    CircleControl(icon: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                              name: expanded ? "Shrink player" : "Expand player") {
-                        expanded.toggle()
+        case .sign:
+            if (2...4).contains(phrase.cues.count), phrase.cues.allSatisfy({ if case .sign = $0.motion { return true }; return false }) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        ForEach(phrase.cues.indices, id: \.self) { index in
+                            let item = phrase.cues[index]
+                            let active = item.start == cue.start
+                            Text(cueTitle(item))
+                                .foregroundStyle(active ? Palette.teal : Palette.subtle)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(active ? Palette.mist : Color.clear, in: Capsule())
+                        }
                     }
+                    .fixedSize()
+                    .animation(reduced ? nil : .easeOut(duration: 0.16), value: cue.start)
+                    Text(cueTitle(cue))
                 }
+            } else {
+                Text(cueTitle(cue))
             }
-            caption(phrase.position(at: progress).cue)
-                .font(.subheadline.bold()).foregroundStyle(Palette.teal)
-                .padding(.horizontal, 16).padding(.vertical, 7)
-                .background(Palette.surface.opacity(0.92), in: Capsule())
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var playback: some View {
-        HStack(spacing: 10) {
-            Button {
-                if playing {
-                    playing = false
-                    if audio.preparing { audio.stop() } else { audio.pause() }
-                } else if preview || progress == 0 || progress >= 1 {
-                    playFromStart()
-                } else {
-                    playing = true
-                    if audio.active { audio.resume() } else if readSentences { readSentence() }
-                }
-            } label: {
-                Image(systemName: playing ? "pause.fill" : (progress >= 1 ? "arrow.counterclockwise" : "play.fill"))
-                    .font(.system(size: 18, weight: .semibold))
-                    .contentTransition(.symbolEffect(.replace))
-                    .animation(reduced ? nil : .smooth(duration: 0.18), value: playing)
-                    .frame(width: 46, height: 46).crystal(Circle(), interactive: true)
-            }.buttonStyle(PressureStyle()).keyboardShortcut(.space, modifiers: [])
-            .accessibilityLabel(playing ? "Pause" : (progress >= 1 ? "Replay" : "Play"))
-            Slider(value: Binding(get: { progress }, set: { playing = false; preview = false; audio.stop(); progress = $0 }), in: 0...1)
-                .frame(minHeight: 44)
-                .accessibilityLabel("Playback position")
-                .accessibilityValue("\(Int(progress * 100)) percent")
-            let remaining = Int(ceil(max(audio.remaining, phrase.duration * (1 - progress) / speed)))
-            Text(String(format: "%d:%02d", remaining / 60, remaining % 60))
-                .font(.system(size: 13, design: .monospaced)).foregroundStyle(Palette.subtle)
-            Button {
-                speed = speed == 1 ? 0.5 : (speed == 0.5 ? 0.75 : 1)
-                audio.changeSpeed(speed, at: speechParts[speechIndex].local(progress))
-            } label: {
-                Text(speed == 1 ? "1×" : (speed == 0.5 ? "0.5×" : "0.75×"))
-                    .font(.system(size: 14, weight: .bold)).frame(width: 52, height: 44)
-                    .contentTransition(.numericText()).animation(reduced ? nil : .snappy, value: speed)
-                    .crystal(Capsule(), interactive: true)
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            HStack(spacing: 8) {
+                playButton
+                seek
             }
-            .buttonStyle(PressureStyle())
-            .sensoryFeedback(.selection, trigger: speed)
-            .accessibilityLabel("Change speed")
-            .accessibilityValue("\(speed.formatted()) times")
+            HStack(spacing: 8) {
+                timeRemaining
+                if size.isAccessibilitySize { Spacer(minLength: 0) }
+                speedButton
+            }
         }.foregroundStyle(Palette.teal)
+    }
+
+    private var playButton: some View {
+        Button {
+            if playing {
+                playing = false
+                if audio.preparing { audio.stop() } else { audio.pause() }
+            } else if preview || progress == 0 || progress >= 1 {
+                playFromStart()
+            } else {
+                playing = true
+                if audio.active { audio.resume() } else if readSentences { readSentence() }
+            }
+        } label: {
+            Image(systemName: playing ? "pause.fill" : (progress >= 1 ? "arrow.counterclockwise" : "play.fill"))
+                .font(.system(size: size.isAccessibilitySize ? 28 : 20, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .animation(reduced ? nil : .smooth(duration: 0.18), value: playing)
+                .frame(width: 44, height: 44).contentShape(Circle())
+        }.buttonStyle(PressureStyle()).keyboardShortcut(.space, modifiers: [])
+        .accessibilityLabel(playing ? "Pause" : (progress >= 1 ? "Replay" : "Play"))
+    }
+
+    private var seek: some View {
+        Slider(value: Binding(get: { progress }, set: { playing = false; preview = false; audio.stop(); progress = $0 }), in: 0...1)
+            .frame(minHeight: 44)
+            .accessibilityLabel("Playback position")
+            .accessibilityValue("\(Int(progress * 100)) percent")
+    }
+
+    private var timeRemaining: some View {
+        let remaining = Int(ceil(max(audio.remaining, phrase.duration * (1 - progress) / speed)))
+        return Text(String(format: "%d:%02d", remaining / 60, remaining % 60))
+            .font(.footnote.monospacedDigit()).foregroundStyle(Palette.subtle)
+            .fixedSize().accessibilityLabel("\(remaining) seconds remaining")
+    }
+
+    private var speedButton: some View {
+        Button {
+            speed = speed == 1 ? 0.75 : (speed == 0.75 ? 0.5 : 1)
+            audio.changeSpeed(speed, at: speechParts[speechIndex].local(progress))
+        } label: {
+            Text(speed == 1 ? "1×" : (speed == 0.5 ? "0.5×" : "0.75×"))
+                .font(.subheadline.weight(.semibold)).fixedSize()
+                .padding(.horizontal, 10).frame(minWidth: 52, minHeight: 44)
+                .contentTransition(.numericText()).animation(reduced ? nil : .snappy, value: speed)
+                .background(Palette.tint, in: Capsule())
+        }
+        .buttonStyle(PressureStyle())
+        .sensoryFeedback(.selection, trigger: speed)
+        .accessibilityHint("Cycles between normal, three-quarter and half speed.")
+        .accessibilityLabel("Change speed")
+        .accessibilityValue("\(speed.formatted()) times")
     }
 
     private func readSentence() {
@@ -366,38 +489,40 @@ struct ConversationView: View {
         if readSentences { readSentence() }
     }
 
-    private var buttons: some View {
-        VStack(spacing: 12) {
-            Text("Indian Sign Language · " + phrase.summary).multilineTextAlignment(.center)
-                .font(.caption).foregroundStyle(Palette.subtle)
-            if !audio.status.isEmpty && !audio.active {
-                Text(audio.status).font(.caption).foregroundStyle(Palette.subtle)
-            }
-            let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 8))
-            layout {
-                action("Type", "keyboard", .type)
-                action("Speak", "waveform", .speak)
-                action("Sign", "hand.raised.fill", .reply)
-            }.padding(7).crystal(RoundedRectangle(cornerRadius: 30))
+    private func actions(compact: Bool) -> some View {
+        let stacked = size.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            action("Type", "keyboard", .type, compact)
+            action("Speak", "mic.fill", .speak, compact)
+            action("Sign", "hand.raised.fill", .reply, compact)
         }
+        .padding(.top, compact ? 4 : 12)
+        .padding(.bottom, compact ? 6 : 16)
     }
 
-    private func action(_ title: String, _ icon: String, _ item: Dialog) -> some View {
-        Button { present(item) } label: {
-            let layout = size.isAccessibilitySize
-                ? AnyLayout(HStackLayout(spacing: 12))
-                : AnyLayout(VStackLayout(spacing: 6))
+    private func action(_ title: String, _ icon: String, _ item: Dialog, _ compact: Bool) -> some View {
+        let stacked = size.isAccessibilitySize
+        let primary = item == .speak
+        let diameter: CGFloat = compact ? 52 : 68
+        let layout = stacked ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 8))
+        return Button { present(item) } label: {
             layout {
-                Image(systemName: icon).font(.title2).imageScale(.medium)
-                    .frame(minHeight: 27).accessibilityHidden(true)
-                Text(title).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
+                Image(systemName: icon)
+                    .font(.system(size: compact ? 23 : 28, weight: .medium))
+                    .foregroundStyle(primary ? Color.white : Palette.teal)
+                    .frame(width: diameter, height: diameter)
+                    .background(primary ? Palette.solid : Palette.tint, in: Circle())
+                    .accessibilityHidden(true)
+                Text(title).font(.subheadline.weight(.semibold))
             }
-            .padding(.vertical, size.isAccessibilitySize ? 12 : 0)
-            .frame(maxWidth: .infinity, minHeight: 76)
-                .foregroundStyle(item == .speak ? Color.white : Palette.teal)
-                .background(item == .speak ? Palette.solid : Color.clear, in: RoundedRectangle(cornerRadius: 23))
-                .contentShape(Rectangle())
-        }.buttonStyle(PressureStyle()).accessibilityIdentifier("home." + item.rawValue)
+            .frame(maxWidth: .infinity, alignment: stacked ? .leading : .center)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressureStyle())
+        .accessibilityHint(item == .reply ? "Opens sign and text replies." :
+                           item == .speak ? "Choose a spoken language or try the voice demo." : "Enter a sentence to sign.")
+        .accessibilityIdentifier("home." + item.rawValue)
     }
 
     private func present(_ item: Dialog) {
@@ -431,7 +556,6 @@ struct ConversationView: View {
         audio.stop()
         history.removeAll()
         replies.removeAll()
-        entered = false
         speechIndex = 0
         speechParts = Phrase.greeting.speechParts(Phrase.greeting.text, language: "en")
         phrase = .greeting

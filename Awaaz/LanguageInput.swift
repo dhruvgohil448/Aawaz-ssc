@@ -26,8 +26,8 @@ struct SelectionRow<Content: View>: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .padding(.horizontal, 14).padding(.vertical, 5)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18))
+        .padding(.vertical, 4)
+        .overlay(alignment: .bottom) { Divider() }
     }
 
     private var label: some View {
@@ -94,19 +94,27 @@ struct TranslationProgress: View {
     private var target: Locale.Language { Locale.Language(identifier: "en") }
 
     var body: some View {
-        ProgressView("Translating on this device…")
-            .frame(maxWidth: .infinity).padding(.vertical, 24)
-            .task {
-                do {
-                    guard #available(iOS 26, macOS 26, *),
-                          await LanguageAvailability().status(from: source, to: target) == .installed else {
-                        throw LanguageProblem("No installed translation for this sentence. Try a phrasebook example or English.")
-                    }
-                    let session = TranslationSession(installedSource: source, target: target)
-                    let result = try await session.translate(request.text)
-                    if !Task.isCancelled { finish(.success(result.targetText)) }
-                } catch { if !Task.isCancelled { finish(.failure(error)) } }
-            }
+        VStack(spacing: 16) {
+            ProgressView().controlSize(.large).accessibilityHidden(true)
+            Text("Translating from " + Languages.name(request.code) + " to English on this device…")
+                .font(.subheadline.weight(.medium)).foregroundStyle(Palette.subtle)
+            Text(request.text)
+                .font(.system(.title2, design: .rounded, weight: .semibold))
+                .lineLimit(4)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity).padding(.vertical, 24)
+        .task {
+            do {
+                guard #available(iOS 26, macOS 26, *),
+                      await LanguageAvailability().status(from: source, to: target) == .installed else {
+                    throw LanguageProblem("No installed translation for this sentence. Try a phrasebook example or English.")
+                }
+                let session = TranslationSession(installedSource: source, target: target)
+                let result = try await session.translate(request.text)
+                if !Task.isCancelled { finish(.success(result.targetText)) }
+            } catch { if !Task.isCancelled { finish(.failure(error)) } }
+        }
     }
 }
 

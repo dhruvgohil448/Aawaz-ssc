@@ -2,6 +2,17 @@ import XCTest
 
 @MainActor
 final class AwaazUITests: XCTestCase {
+    func testOfflineConversation() {
+        let app = launch(welcome: true)
+        activate(app.buttons["Skip"])
+        checkHome(app)
+        XCTAssertTrue(app.buttons["Pause"].exists || app.buttons["Replay"].exists)
+        snapshot(app, "Greeting")
+        activate(app.buttons["home.sample"])
+        XCTAssertTrue(app.staticTexts["I need water"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Indian Sign Language · 3 signs"].exists)
+        snapshot(app, "Water")
+    }
     private func snapshot(_ app: XCUIApplication, _ name: String) {
         #if os(macOS)
         let images = [app.windows.firstMatch.screenshot()]
@@ -42,11 +53,17 @@ final class AwaazUITests: XCTestCase {
 
     private func activate(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 8), "Missing \(element)", file: file, line: line)
-        XCTAssertTrue(element.isEnabled, "Disabled \(element)", file: file, line: line)
+        // A disappearing welcome page can expose the next control before it is enabled.
+        if !element.isEnabled {
+            let ready = expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: element)
+            wait(for: [ready], timeout: 5)
+        }
         #if os(macOS)
         element.click()
         #else
         element.tap()
+        // Allow sheet presentation and dismissal to settle before the next tap.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         #endif
     }
 
@@ -72,9 +89,6 @@ final class AwaazUITests: XCTestCase {
             snapshot(app, "Welcome-\(page)")
             activate(app.buttons["welcome.next"])
         }
-        XCTAssertFalse(app.buttons["home.type"].exists)
-        activate(app.buttons["home.mic"])
-        activate(app.buttons["Close"])
         checkHome(app)
         XCTAssertFalse(app.buttons["welcome.next"].exists)
         snapshot(app, "Home")
@@ -90,32 +104,50 @@ final class AwaazUITests: XCTestCase {
         activate(app.buttons["welcome.next"])
         activate(app.buttons["Back"])
         activate(app.buttons["Skip"])
-        activate(app.buttons["home.mic"])
-        activate(app.buttons["Close"])
+        checkHome(app)
         activate(app.buttons["About Awaaz and example phrases"])
+        XCTAssertTrue(app.buttons["about.privacy"].waitForExistence(timeout: 8))
+        snapshot(app, "About")
         activate(app.buttons["about.privacy"])
         XCTAssertTrue(app.staticTexts["Your conversation"].waitForExistence(timeout: 5))
+        snapshot(app, "Privacy")
         activate(app.buttons["Close"])
+    }
+
+    private func focusMessage(_ input: XCUIElement, in app: XCUIApplication) {
+        activate(input)
+        #if os(iOS)
+        // MessageField exposes Done only while focused. A sheet can appear in
+        // the accessibility tree before it finishes accepting touches.
+        if !app.buttons["Done"].waitForExistence(timeout: 2) {
+            activate(input)
+            XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        }
+        #endif
     }
 
     func testMarathiAndClearingTheConversation() {
         let app = launch()
         activate(app.buttons["home.type"])
         let input = app.descendants(matching: .any)["message.input"]
-        activate(input)
+        focusMessage(input, in: app)
         input.typeText("मला पाणी पाहिजे")
         activate(app.buttons["message.submit"])
         XCTAssertTrue(app.staticTexts["Marathi"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["I need water"].exists)
         activate(app.buttons["home.reply"])
         activate(app.buttons["reply.type"])
-        activate(input)
+        focusMessage(input, in: app)
         input.typeText("Yes")
         activate(app.buttons["Show text"])
+        XCTAssertTrue(app.buttons["Edit reply"].waitForExistence(timeout: 5))
+        snapshot(app, "ReplyResult")
         activate(app.buttons["Close"])
         let reply = app.staticTexts["Reply — Yes"]
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
         activate(app.buttons["Edit sentence"])
+        XCTAssertTrue(app.buttons["message.submit"].waitForExistence(timeout: 5))
+        snapshot(app, "Edit")
         activate(app.buttons["message.submit"])
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
         activate(app.buttons["Clear conversation"])
@@ -123,7 +155,8 @@ final class AwaazUITests: XCTestCase {
         XCTAssertTrue(reply.exists)
         activate(app.buttons["Clear conversation"])
         activate(app.buttons["confirm.clear"].firstMatch)
-        XCTAssertTrue(app.buttons["home.mic"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Hello!"].waitForExistence(timeout: 5))
+        checkHome(app)
         XCTAssertFalse(reply.exists)
         XCTAssertFalse(app.buttons["Clear conversation"].exists)
     }
@@ -132,7 +165,10 @@ final class AwaazUITests: XCTestCase {
         let app = launch()
         activate(app.buttons["home.type"])
         let input = app.descendants(matching: .any)["message.input"]
-        activate(input)
+        XCTAssertTrue(input.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Try a sentence"].waitForExistence(timeout: 4))
+        snapshot(app, "Type")
+        focusMessage(input, in: app)
         let phrase = "मुझे पानी चाहिए"
         input.typeText(phrase)
         let submit = app.buttons["message.submit"]
@@ -142,13 +178,14 @@ final class AwaazUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts[phrase].exists)
         XCTAssertTrue(app.staticTexts["Indian Sign Language · 3 signs"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.sliders["Playback position"].exists)
+        snapshot(app, "HindiResult")
     }
 
     func testLongPlaybackAndExpansion() {
         let app = launch()
         activate(app.buttons["home.type"])
         let input = app.descendants(matching: .any)["message.input"]
-        activate(input)
+        focusMessage(input, in: app)
         input.typeText("I need water. Where is the hospital? Please help me. Thank you.")
         activate(app.buttons["message.submit"])
         XCTAssertTrue(app.staticTexts["I need water. Where is the hospital? Please help me. Thank you."].waitForExistence(timeout: 8))
@@ -194,10 +231,15 @@ final class AwaazUITests: XCTestCase {
     func testMicToVoiceDemo() {
         let app = launch(welcome: true)
         activate(app.buttons["Skip"])
-        activate(app.buttons["home.mic"])
+        activate(app.buttons["home.speak"])
         activate(app.buttons["Voice demo"])
+        RunLoop.current.run(until: Date().addingTimeInterval(0.7))
+        XCTAssertTrue(app.staticTexts["Sample speech · Microphone off"].exists)
+        snapshot(app, "SpeechDemo")
         XCTAssertTrue(app.staticTexts["Indian Sign Language · 2 signs"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["conversation.message"].label == "Hello, how are you?")
+        XCTAssertTrue(app.buttons["home.speak"].waitForExistence(timeout: 5))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         snapshot(app, "Complete greeting")
     }
     #endif
@@ -207,7 +249,21 @@ final class AwaazUITests: XCTestCase {
         activate(app.buttons["home.speak"])
         activate(app.buttons["speech.sign"])
         activate(app.buttons["reply.demo"])
-        XCTAssertTrue(app.staticTexts["Demo · Camera off · Hello"].waitForExistence(timeout: 12))
+        let play = app.buttons["reply.reference.play"]
+        XCTAssertTrue(play.waitForExistence(timeout: 8))
+        snapshot(app, "Demo")
+        activate(play)
+        XCTAssertFalse(app.staticTexts["reply.message"].exists)
+        XCTAssertEqual(play.label, "Play sign")
+        activate(play)
+        let result = app.staticTexts["reply.message"]
+        XCTAssertTrue(result.waitForExistence(timeout: 20))
+        XCTAssertEqual(result.label, "Hello! I need water. Thank you.")
+        snapshot(app, "Spoken")
+        activate(app.buttons["reply.replay"])
+        XCTAssertTrue(play.waitForExistence(timeout: 8))
+        activate(app.buttons["Back to signing"])
+        XCTAssertTrue(app.buttons["reply.demo"].waitForExistence(timeout: 6))
     }
 
     func testVoiceAndSigningSheets() {
@@ -216,6 +272,7 @@ final class AwaazUITests: XCTestCase {
         #if targetEnvironment(simulator)
         XCTAssertTrue(app.buttons["Start listening"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Start listening"].isEnabled)
+        snapshot(app, "Speech")
         #endif
         activate(app.buttons["Close"])
         activate(app.buttons["home.reply"])
@@ -223,18 +280,40 @@ final class AwaazUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start camera"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Start camera"].isEnabled)
         #endif
+        snapshot(app, "Signing")
         activate(app.buttons["reply.reference"])
         activate(app.buttons["reply.reference.play"])
+        snapshot(app, "Examples")
         #if os(iOS)
         if !app.buttons["reply.type"].isHittable { app.swipeUp() }
         #endif
         activate(app.buttons["reply.type"])
         XCTAssertTrue(app.descendants(matching: .any)["message.input"].waitForExistence(timeout: 5))
+        snapshot(app, "TypeReply")
         activate(app.buttons["Close"])
         checkHome(app)
     }
 
     #if os(iOS)
+    func testConversationAccessibility() {
+        let app = launch()
+        checkHome(app)
+        if app.buttons["Pause"].exists { activate(app.buttons["Pause"]) }
+        let cue = app.descendants(matching: .any)["conversation.cue"]
+        XCTAssertTrue(cue.label.hasPrefix("Mira signing"))
+        XCTAssertEqual(app.buttons["home.type"].label, "Type")
+        XCTAssertEqual(app.buttons["home.speak"].label, "Speak")
+        XCTAssertEqual(app.buttons["home.reply"].label, "Sign")
+        let position = app.sliders["Playback position"]
+        XCTAssertTrue(position.isHittable)
+        position.adjust(toNormalizedSliderPosition: 0.85)
+        XCTAssertTrue(cue.label.contains("how are you"))
+        XCTAssertTrue(app.buttons["Play"].exists)
+        XCTAssertTrue(app.buttons["Change speed"].isHittable)
+        XCTAssertTrue(app.buttons["Edit sentence"].isHittable)
+        XCTAssertTrue(app.buttons["Expand player"].isHittable)
+    }
+
     func testHomeFitsPortraitAndLandscape() {
         let device = XCUIDevice.shared
         let initial = device.orientation
@@ -288,8 +367,6 @@ final class AwaazUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Skip"].isHittable)
         snapshot(app, "DuoOpenWelcome")
         activate(app.buttons["Skip"])
-        activate(app.buttons["home.mic"])
-        activate(app.buttons["Close"])
         XCTAssertTrue(app.buttons["home.type"].waitForExistence(timeout: 8))
         snapshot(app, "DuoOpenHome")
         checkHome(app)

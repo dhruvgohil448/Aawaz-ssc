@@ -3,6 +3,20 @@ import Speech
 
 @main struct PlaybackCheck {
     @MainActor static func main() async throws {
+        // Hold the first route operation briefly. Later requests must wait
+        // and every route operation must stay off the main dispatch queue.
+        let order = RouteOrder()
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            for index in 0..<12 {
+                AudioRoute.enqueue {
+                    dispatchPrecondition(condition: .notOnQueue(.main))
+                    if index == 0 { Thread.sleep(forTimeInterval: 0.05) }
+                    order.record(index)
+                    if index == 11 { done.resume() }
+                }
+            }
+        }
+        print("Passed off-main audio routing and ordered startup/teardown")
         for code in ["en", "hi", "mr"] {
             let local = SFSpeechRecognizer.supportedLocales().filter { $0.language.languageCode?.identifier == code }
                 .compactMap { SFSpeechRecognizer(locale: $0) }.contains { $0.supportsOnDeviceRecognition && $0.isAvailable }
@@ -37,6 +51,13 @@ import Speech
             try await Task.sleep(for: .milliseconds(100))
             precondition((audio.progress ?? 0) > after)
         }
+        // Queue rapid commands without yielding to the main run loop. The
+        // clock must remain readable and stale callbacks must not restart audio.
+        for _ in 0..<5 {
+            audio.pause()
+            audio.resume()
+        }
+        precondition(audio.progress != nil && audio.remaining > 0)
         // Exercise the same interruption handler as device route notifications
         // without touching the user's headphones or audio settings.
         audio.interruptPlayback()
@@ -67,12 +88,13 @@ import Speech
         audio.speak(" ", code: "en")
         precondition(!audio.active && !audio.preparing)
         audio.speak("No such voice", code: "zz")
+        for _ in 0..<110 where audio.preparing { try await Task.sleep(for: .milliseconds(100)) }
         precondition(!audio.active && !audio.status.isEmpty)
         for (code, text) in [("hi", "मुझे पानी चाहिए"), ("mr", "मला पाणी पाहिजे")] {
             let installed = ReadAloud.voice(code) != nil
             audio.speak(text, code: code, duration: 3)
+            for _ in 0..<110 where audio.preparing { try await Task.sleep(for: .milliseconds(100)) }
             if installed {
-                for _ in 0..<110 where audio.preparing { try await Task.sleep(for: .milliseconds(100)) }
                 guard audio.active, audio.remaining > 0, audio.progress != nil else {
                     print("Installed voice did not render", code, audio.status)
                     exit(1)
@@ -85,5 +107,14 @@ import Speech
             audio.stop()
         }
         print("Passed muted synthesis, shared clock, speed, pause, resume, seek, replay, interruption handling, cancellation, silent tail and missing voice")
+    }
+}
+
+// Accessed exclusively on the AudioRoute serial queue.
+private final class RouteOrder: @unchecked Sendable {
+    private var expected = 0
+    func record(_ index: Int) {
+        precondition(index == expected, "Audio session changes ran out of order")
+        expected += 1
     }
 }

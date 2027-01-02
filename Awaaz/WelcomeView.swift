@@ -8,12 +8,11 @@ struct WelcomeView: View {
     #else
     @State private var page = 0
     #endif
-    @State private var beat = 0
-    private let titles = ["A hello gets lost", "Meet Mira", "A voice for your signs"]
+    private let titles = ["A shared conversation", "Meet Mira", "Reply with a sign"]
     private let details = [
-        "One person speaks. The other signs. Without a shared language, how do they understand each other?",
-        "Speak or type a message. Mira signs it in Indian Sign Language while the words stay in view.",
-        "Sign back with the camera or try a demo. Awaaz will ask for microphone and speech access for spoken messages. Recording starts when you tap the mic."
+        "Speak, type or sign on one device. Awaaz works offline, so your conversation stays with you.",
+        "Mira signs your message in Indian Sign Language. Follow each sign, slow it down or play it again.",
+        "Show a supported sign to the camera or try a demo. For speech, Awaaz asks for microphone and speech access when you start listening."
     ]
     @Environment(\.dynamicTypeSize) private var size
     @AccessibilityFocusState private var headingFocused: Bool
@@ -26,51 +25,44 @@ struct WelcomeView: View {
             if wide || divided {
                 ConversationPanes(divided: divided) {
                     illustration
-                        .frame(maxWidth: 540, maxHeight: 500)
-                        .padding(16)
                 } controls: {
                     GeometryReader { pane in
                         ScrollView {
-                            VStack(spacing: compact ? 12 : 22) {
+                            VStack(spacing: compact ? 12 : 24) {
                                 navigation
                                 Spacer(minLength: 0)
                                 message
                                 Spacer(minLength: 0)
                                 actions
                             }
-                            .padding(.vertical, compact ? 8 : 28)
-                            .padding(.horizontal, 16)
-                            .frame(maxWidth: 470, minHeight: pane.size.height)
+                            .padding(.vertical, compact ? 8 : 32).padding(.horizontal, 20)
+                            .frame(maxWidth: 520, minHeight: pane.size.height)
                             .frame(maxWidth: .infinity)
                         }.scrollBounceBehavior(.basedOnSize)
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    VStack(spacing: compact ? 12 : 20) {
-                        navigation
+                    VStack(spacing: compact ? 16 : 28) {
+                        VStack(spacing: 8) {
+                            navigation.padding(.horizontal, 24).padding(.top, 8)
+                            illustration.frame(height: max(170, min(640, geo.size.height * (compact ? 0.36 : 0.47))))
+                        }
+                        .background(Palette.sky)
+                        message.padding(.horizontal, 24)
                         Spacer(minLength: 0)
-                        illustration.frame(height: min(480, max(185, geo.size.height * (compact ? 0.4 : 0.45))))
-                        message
-                        Spacer(minLength: 4)
-                        actions
+                        actions.padding(.horizontal, 24).padding(.bottom, 16)
                     }
-                    .padding(.horizontal, geo.size.width < 355 ? 16 : 24)
-                    .padding(.vertical, compact ? 8 : 16)
-                    .frame(maxWidth: 600, minHeight: geo.size.height)
-                    .frame(maxWidth: .infinity)
-                }.scrollBounceBehavior(.basedOnSize)
+                    .frame(maxWidth: .infinity, minHeight: geo.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .background(alignment: .top) {
+                    Palette.sky.frame(height: 1).background(Palette.sky.ignoresSafeArea(edges: .top))
+                }
             }
         }
-        .background(Sky())
+        .background(Palette.paper.ignoresSafeArea())
         .sensoryFeedback(.selection, trigger: page)
-        .task(id: page) {
-            if reduced { beat = 3; return }
-            for i in 1...3 {
-                do { try await Task.sleep(for: .milliseconds(i == 3 ? 650 : 320)) } catch { return }
-                withAnimation(.spring(duration: 0.52, bounce: 0.28)) { beat = i }
-            }
-        }
     }
 
     private var navigation: some View {
@@ -83,13 +75,15 @@ struct WelcomeView: View {
                 Button(action: finish) {
                     Text("Skip").font(.headline).foregroundStyle(Palette.teal)
                         .frame(minWidth: 48, minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(PressureStyle())
+                }.buttonStyle(PressureStyle()).accessibilityIdentifier("Skip")
             }
         }.frame(minHeight: 44)
     }
 
     private var illustration: some View {
         scene.dynamicTypeSize(...DynamicTypeSize.large)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { SignBackdrop() }
             .id(page).transition(reduced ? .opacity : .scale(scale: 0.93).combined(with: .opacity))
             .accessibilityHidden(true)
     }
@@ -127,64 +121,33 @@ struct WelcomeView: View {
     }
 
     private func change(_ next: Int) {
-        beat = reduced ? 3 : 0
-        withAnimation(reduced ? nil : .smooth(duration: 0.38)) { page = next }
+        withAnimation(reduced ? nil : .smooth(duration: 0.24)) { page = next }
         headingFocused = true
     }
 
     private var scene: some View {
         GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height
-            ZStack {
-                Circle().fill(Palette.halo.opacity(0.48)).overlay(Circle().stroke(Palette.halo, lineWidth: 1.5))
-                    .scaleEffect(beat > 0 ? 0.95 : 0.8)
-                if page == 0 {
-                    ArtworkView(name: "Pair").frame(maxHeight: h * 0.75)
-                        .clipShape(RoundedRectangle(cornerRadius: 36)).offset(y: h * 0.08)
-                    badge("waveform", "Hello?", 1).offset(x: -w * 0.22, y: -h * 0.36)
-                    badge("hand.raised.fill", "?", 2).offset(x: w * 0.24, y: -h * 0.33)
-                } else {
-                    if page == 1 {
-                        GreetingPreview()
-                    } else {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 46)
-                                .fill(LinearGradient(colors: [Color(rgb: 0x133744), Palette.solid],
-                                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                            HandDetail().padding(.top, 24)
+            let height = geo.size.height
+            ZStack(alignment: .bottom) {
+                switch page {
+                case 0:
+                    ArtworkView(name: "Pair")
+                        .frame(maxHeight: height * 0.9)
+                case 1:
+                    GreetingPreview()
+                        .aspectRatio(704.0 / 748.0, contentMode: .fit)
+                default:
+                    HandDetail()
+                        .aspectRatio(1, contentMode: .fit)
+                        .overlay {
                             Image(systemName: "viewfinder").resizable().fontWeight(.ultraLight)
-                                .foregroundStyle(.white.opacity(0.7)).padding(20)
-                            if !reduced {
-                                GeometryReader { bounds in
-                                    Capsule().fill(.mint).frame(height: 2.5).padding(.horizontal, 30)
-                                        .shadow(color: .mint, radius: 8)
-                                        .offset(y: bounds.size.height * (beat < 2 ? 0.13 : 0.87))
-                                        .animation(.easeInOut(duration: 0.62), value: beat >= 2)
-                                        .opacity(beat == 2 ? 0.88 : 0)
-                                        .animation(.easeOut(duration: 0.16), value: beat == 2)
-                                }
-                            }
+                                .foregroundStyle(Palette.teal).padding(height * 0.08)
                         }
-                        .aspectRatio(0.86, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 46))
-                        .shadow(color: Palette.teal.opacity(0.23), radius: 18, y: 12)
-                        .rotationEffect(.degrees(reduced ? 0 : beat < 2 ? -7 : -3))
-                        .padding(14)
-                    }
-                    badge(page == 1 ? "waveform" : "camera.fill", page == 1 ? "Hello!" : "ISL", 1)
-                        .offset(x: -w * 0.32, y: -h * 0.32)
-                    badge(page == 1 ? "hand.raised.fill" : "speaker.wave.2.fill", page == 1 ? "ISL" : "Hello!", 3)
-                        .offset(x: w * 0.30, y: h * (page == 1 ? -0.22 : 0.34))
                 }
-            }.frame(width: w, height: h)
+            }
+            .frame(width: geo.size.width, height: height, alignment: .bottom)
+            .clipped()
         }
-    }
-
-    private func badge(_ icon: String, _ label: String, _ threshold: Int) -> some View {
-        Label(label, systemImage: icon).font(.headline).foregroundStyle(Palette.teal)
-            .padding(.horizontal, 13).padding(.vertical, 11).background(Palette.surface, in: Capsule()).shadow(color: .black.opacity(0.07), radius: 10, y: 5)
-            .opacity(beat >= threshold ? 1 : 0)
-            .scaleEffect(reduced || beat >= threshold ? 1 : 0.5)
     }
 }
 
@@ -197,6 +160,6 @@ struct GreetingPreview: View {
             let t = max(0, tick.date.timeIntervalSince(start) - 0.45)
             let time = reduced ? duration * 0.42 : min(duration, t.truncatingRemainder(dividingBy: duration + 1.5))
             SigningCharacter(cue: Phrase.greeting.cues[0], previous: nil, elapsed: time, playbackTime: time)
-        }.clipShape(RoundedRectangle(cornerRadius: 32))
+        }.clipped()
     }
 }

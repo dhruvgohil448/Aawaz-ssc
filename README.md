@@ -8,9 +8,9 @@
 Awaaz helps people who speak and people who use Indian Sign Language (ISL) share a conversation on one device. Mira, an animated signer, keeps the sentence visible while she signs. The other person can sign a supported reply, type it, or show it in large text.
 
 <p align="center">
-  <img src="Docs/Screens/Welcome-1.jpg" width="30%" alt="A speaker says hello and a signer asks what was said">
-  <img src="Docs/Screens/Welcome-2.jpg" width="30%" alt="Meet Mira, the animated signer, raising her hand to say hello">
-  <img src="Docs/Screens/Welcome-3.jpg" width="30%" alt="The final welcome page introduces sign to voice and explains microphone access">
+  <img src="Docs/Flow/iPhone/Welcome-1.png" width="30%" alt="Two people sharing a conversation">
+  <img src="Docs/Flow/iPhone/Welcome-2.png" width="30%" alt="Meet Mira, the animated signer, raising her hand to say hello">
+  <img src="Docs/Flow/iPhone/Welcome-3.png" width="30%" alt="The final welcome page introduces sign to voice and explains microphone access">
 </p>
 
 <p align="center">
@@ -21,47 +21,49 @@ Awaaz helps people who speak and people who use Indian Sign Language (ISL) share
   <a href="#how-it-works">How it works</a>
 </p>
 
+[Review the iPhone and iPad screens](Docs/Flow/README.md)
+
 ## Try the demos
 
-These screenshots come from the iPhone simulator. Both demos work without microphone or camera access. On a physical device, finishing or skipping the welcome screens prompts for microphone and speech recognition access. You can decline and still try both demos.
+These screenshots come from the iPhone simulator. Both demos work without microphone or camera access. Microphone and speech permissions are requested when you choose to start listening on a physical device.
 
 ### Voice to sign
 
-1. Tap **Start a conversation** or **Skip**, then tap the microphone. If live listening starts, choose **Cancel recording**.
+1. Tap **Start a conversation** or **Skip**, then tap **Speak**.
 2. Choose **Voice demo**. Awaaz displays the sample sentence **“Hello, how are you?”** and opens the player.
 3. Watch Mira sign **Hello** and **How are you?** as two separate movements. The full sentence stays on screen. Tap **Play** if Reduce Motion is enabled.
 
 <p align="center">
-  <img src="Docs/Screens/Mic.jpg" width="30%" alt="Home screen with one large microphone button">
-  <img src="Docs/Screens/Speech.jpg" width="30%" alt="Speech input with Voice demo, Type instead and Sign to voice options">
-  <img src="Docs/Screens/Question.jpg" width="30%" alt="The player showing the complete sentence Hello, how are you? and a two-sign sequence">
+  <img src="Docs/Flow/iPhone/Home.png" width="30%" alt="Conversation player with Type, Speak and Sign controls">
+  <img src="Docs/Flow/iPhone/Speech.png" width="30%" alt="Speech input with Voice demo, Type instead and Sign to voice options">
+  <img src="Docs/Flow/iPhone/Greeting.png" width="30%" alt="The player showing the complete sentence Hello, how are you? and a two-sign sequence">
 </p>
 
-Use the speaker button to enable narration when a matching system voice is installed. Pause, drag the timeline, or switch between **1×**, **0.75×** and **0.5×**. Expand the player for a closer look at the hands.
+Use the speaker button to enable narration when a matching system voice is installed. Pause, drag the timeline, or switch between **1×**, **0.75×** and **0.5×**. At 1× the voice uses the system’s default speaking rate. Both clocks scale by the selected speed. A sign may continue after its words finish. Expand the player for a closer look at the hands.
 
 ### Sign to voice
 
 1. Choose **Sign** under the player, or **Sign to voice · Camera or demo** from speech input.
 2. Select the listener’s language and tap **Try sign to voice demo**.
-3. Watch the sample **Hello** gesture. Awaaz matches its recorded hand positions, displays the result and reads it aloud if a voice is available.
+3. Watch **Hello → I → Water → Need → Thank you**. Pause, scrub or change the speed to study the hand shapes. After the last sign, Awaaz displays **“Hello! I need water. Thank you.”** in the listener’s language and reads it aloud if a matching local voice is installed.
 
 <p align="center">
-  <img src="Docs/Screens/Sign.jpg" width="30%" alt="Sign to voice screen with the listener language and demo button">
-  <img src="Docs/Screens/Sample.jpg" width="30%" alt="Mira performing a sample gesture with the camera off">
-  <img src="Docs/Screens/Result.jpg" width="30%" alt="The demo identifies Hello and displays the reply in large text">
+  <img src="Docs/Flow/iPhone/Signing.png" width="30%" alt="Sign to voice screen with the listener language and demo button">
+  <img src="Docs/Flow/iPhone/Demo.png" width="30%" alt="Mira performing a sample gesture with the camera off">
+  <img src="Docs/Flow/iPhone/Spoken.png" width="30%" alt="The five-sign demo displays the complete sentence">
 </p>
 
-The demo uses the same matcher as live signing. It skips camera capture and hand detection, so it shows the playback and matching flow without measuring live recognition accuracy.
+The demo matches five pre-segmented dictionary tracks using the same distance calculation as the camera, with two extra templates for I and Need. These templates are confined to the demo. The camera still recognizes one supported sign at a time.
 
 ## Live conversations
 
 | To do this | In Awaaz |
 | --- | --- |
-| Speak a sentence | Tap the mic, speak, then tap **Done**. English is preferred when available. Cancel recording to choose another installed speech language. |
+| Speak a sentence | Choose **Speak**, select a local speech language, start listening and tap **Done** when finished. |
 | Type or correct a sentence | Choose **Type instead** or **Type**, enter the sentence and tap **Show signs**. Use the pencil to edit a message. |
 | Sign a reply | Open **Sign**, select **Watch the signs** to practise, then go back and tap **Start camera**. Keep your face and shoulders visible. Start with your right hand lowered, sign once, then lower it again. Keep your other hand out of frame. |
 | Reply without the camera | Choose **Type a reply**, then **Show text** or **Speak**. |
-| Start over | Use the trash button and confirm **Clear conversation** to return to the microphone screen. |
+| Start over | Use the trash button and confirm **Clear conversation** to return to the greeting. |
 
 The seven supported camera signs are **Hello**, **Thank you**, **Yes**, **No**, **Water**, **Food** and **Tea**. A match can trigger speech automatically. Check the displayed words with the other person.
 
@@ -69,9 +71,9 @@ The seven supported camera signs are **Hello**, **Thank you**, **Yes**, **No**, 
 <summary>More screenshots of typing, sample speech and expanded playback</summary>
 
 <p align="center">
-  <img src="Docs/Screens/Type.jpg" width="30%" alt="Sentence editor with automatic language detection and a Show signs button">
-  <img src="Docs/Screens/Hello.jpg" width="30%" alt="The Voice demo displays Hello, how are you? with the microphone off">
-  <img src="Docs/Screens/Expanded.jpg" width="30%" alt="Expanded playback puts Mira’s raised hand and the Hello caption above the timeline">
+  <img src="Docs/Flow/iPhone/Type.png" width="30%" alt="Sentence editor with automatic language detection and a Show signs button">
+  <img src="Docs/Flow/iPhone/SpeechDemo.png" width="30%" alt="The Voice demo displays Hello, how are you? with the microphone off">
+  <img src="Docs/Flow/iPhone/Expanded.png" width="30%" alt="Expanded playback puts Mira’s raised hand and the Hello caption above the timeline">
 </p>
 
 </details>

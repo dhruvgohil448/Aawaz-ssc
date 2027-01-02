@@ -24,8 +24,7 @@ struct AwaazApp: App {
 
 struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var completed = false
-    @State private var requesting = false
+    @AppStorage("hasMetMira") private var completed = false
     #if DEBUG
     @State private var reviewing = CommandLine.arguments.contains("--show-welcome")
     private var hasStarted: Bool { completed || CommandLine.arguments.contains("--skip-welcome") }
@@ -43,20 +42,9 @@ struct RootView: View {
             }
             if reviewing || !hasStarted {
                 WelcomeView {
-                    if completed || Media.isSimulator {
-                        completed = true
-                        reviewing = false
-                    } else {
-                        requesting = true
-                        VoiceInput.requestPermissions { _ in
-                            requesting = false
-                            completed = true
-                            reviewing = false
-                        }
-                    }
+                    completed = true
+                    reviewing = false
                 }
-                    .disabled(requesting)
-                    .overlay { if requesting { ProgressView().padding().background(.regularMaterial, in: Circle()) } }
                     .transition(.opacity)
             }
         }

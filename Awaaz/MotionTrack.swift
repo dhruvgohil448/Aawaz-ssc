@@ -17,7 +17,9 @@ extension Phrase.Cue {
 
 final class MotionTrack {
     typealias Point = SIMD3<Double>
-    static let rate = 15.0
+    // The exported tracks include interpolated frames for fast hand travel.
+    // Prefer a steady presentation cadence, keeping extra time for fast fingertips.
+    static let rate = 21.0
     private static let cache: NSCache<NSString, MotionTrack> = {
         let cache = NSCache<NSString, MotionTrack>()
         cache.totalCostLimit = 12 * 1024 * 1024
@@ -135,7 +137,7 @@ final class MotionTrack {
             let shift = poses[next][wrist] - prior.poses[frame][wrist]
             return hypot(shift.x, shift.y)
         }.max() ?? 0
-        return min(0.65, 0.24 + distance / 1000)
+        return min(0.58, 0.15 + distance / 950)
     }
 
     // Monotone cubic interpolation eases through consecutive frames and
@@ -201,8 +203,9 @@ struct PlaybackTiming {
     let rate: Double
     let span: Double
     init(audio: Double, signs: Double, speed: Double) {
-        let target = signs / speed
-        rate = target > 0 ? min(1.0, max(0.7, audio / target)) : 1
-        span = target > 0 ? min(1, audio / rate / target) : 1
+        // Scale both clocks by the chosen factor. Short speech ends naturally
+        // while the final movement continues. Never stretch a word over a sign.
+        rate = speed
+        span = signs > 0 ? min(1, audio / signs) : 1
     }
 }

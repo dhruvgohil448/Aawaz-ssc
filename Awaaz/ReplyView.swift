@@ -13,6 +13,9 @@ struct ReplyView: View {
     @StateObject private var camera = ReplyCamera()
     @StateObject private var audio = ReadAloud()
     @State private var draft = ""
+    @FocusState private var editing: Bool
+    @State private var checkedLanguage: String?
+    @State private var voiceAvailable = false
     @State private var step = Step.sign
     @State private var problem = ""
     @State private var demo = false
@@ -54,21 +57,19 @@ struct ReplyView: View {
             case .demo:
                 Label("Sample motion · Camera off", systemImage: "video.slash")
                     .foregroundStyle(Palette.subtle)
-                if let cue = Phrase.dictionaryCue("Hello") {
-                    SignPreview(cue: cue, automatic: true) {
-                        matching?.cancel()
-                        matching = Task {
-                            let match = await sample?.value
-                            matching = nil
-                            guard !Task.isCancelled, step == .demo, phase == .active else { return }
-                            guard let match, let text = SignMatcher.translation(match, code: settings.listener) else {
-                                problem = "The sample could not be matched."
-                                step = .sign
-                                return
-                            }
-                            step = .result(sign: match, text: text, language: settings.listener)
-                            audio.speak(text, code: settings.listener)
+                SignPreview(phrase: SignMatcher.demoPhrase, automatic: true) {
+                    matching?.cancel()
+                    matching = Task {
+                        let text = await sample?.value
+                        guard !Task.isCancelled, step == .demo, phase == .active else { return }
+                        matching = nil
+                        guard let text else {
+                            problem = "The sample could not be matched."
+                            step = .sign
+                            return
                         }
+                        step = .result(sign: SignMatcher.demoPhrase.text, text: text, language: settings.listener)
+                        audio.speak(text, code: settings.listener)
                     }
                 }
                 if matching != nil { ProgressView("Matching sample…") }
@@ -89,12 +90,55 @@ struct ReplyView: View {
                 result(sign: sign, text: text, language: language)
             }
         }
+        // Each step starts at its heading, even when opened below the fold.
+        .id(step.title)
         .animation(reduced ? nil : .easeInOut(duration: 0.2), value: step)
-        .onDisappear { matching?.cancel(); camera.clear(); audio.stop() }
+        .onDisappear { cancelSample(); camera.clear(); audio.stop() }
+        .onChange(of: voiceLanguage, initial: true) { _, code in
+            checkedLanguage = nil
+            guard code != "und" else { return }
+            ReadAloud.checkVoice(code) { found in
+                guard code == voiceLanguage else { return }
+                voiceAvailable = found
+                checkedLanguage = code
+            }
+        }
         .onChange(of: phase, initial: true) { _, value in
             camera.sceneChanged(value)
-            if value != .active { audio.stop() }
+            if value != .active {
+                audio.stop()
+                if matching != nil { cancelSample(); step = .sign }
+            }
         }
+    }
+
+    private var voiceLanguage: String {
+        switch step {
+        case .type:
+            return replyLanguage == "auto" ? Languages.detect(draft.trimmingCharacters(in: .whitespacesAndNewlines)) : replyLanguage
+        case .result(_, _, let code): return code
+        default: return settings.listener
+        }
+    }
+
+    private func cancelSample() {
+        matching?.cancel()
+        matching = nil
+        sample?.cancel()
+        sample = nil
+    }
+
+    private func startDemo() {
+        cancelSample()
+        camera.clear()
+        audio.stop()
+        problem = ""
+        demo = true
+        let language = settings.listener
+        sample = Task.detached(priority: .userInitiated) {
+            SignMatcher.demoSentence(code: language)
+        }
+        step = .demo
     }
 
     private var context: some View {
@@ -115,49 +159,16 @@ struct ReplyView: View {
         }
         .sensoryFeedback(.selection, trigger: settings.listener)
 
-        Button {
-            camera.clear()
-            problem = ""
-            demo = true
-            // Prepare templates while the sign plays, then reveal the match
-            // only after the final frame, including pauses and replays.
-            sample = Task.detached(priority: .userInitiated) {
-                SignMatcher.match(SignMatcher.reference("Hello"))
-            }
-            step = .demo
-        } label: {
-            Label("Try sign to voice demo", systemImage: "play.circle.fill")
-        }.buttonStyle(ActionStyle()).accessibilityIdentifier("reply.demo")
-        Button {
-            step = .reference
-        } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Watch the signs", systemImage: "play.circle.fill")
-                    .font(.headline).foregroundStyle(Palette.teal)
-                Text(SignMatcher.vocabulary.joined(separator: "  ·  "))
-                    .font(.body.weight(.medium)).foregroundStyle(Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .multilineTextAlignment(.leading).padding(16)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
-            .contentShape(Rectangle())
+        VStack(spacing: 12) {
+            Image(systemName: "hand.raised.fill").font(.largeTitle).foregroundStyle(Palette.teal)
+                .frame(width: 84, height: 84).background(Palette.tint, in: Circle())
+                .accessibilityHidden(true)
+            Text("Sign once with your right hand")
+                .font(.system(.title3, design: .rounded, weight: .semibold))
+            Text("Keep your face and shoulders in view. Start and finish with your hand lowered. Keep your other hand out of frame.")
+                .font(.subheadline).foregroundStyle(Palette.subtle)
         }
-        .accessibilityIdentifier("reply.reference")
-        .accessibilityHint("Opens seven examples with the camera off.")
-
-        Text("Keep your face and shoulders in view. Lower your right hand, sign once, then lower it again. Keep your other hand out of frame.")
-            .fixedSize(horizontal: false, vertical: true)
-
-        let hasVoice = ReadAloud.voice(settings.listener) != nil
-        VStack(alignment: .leading, spacing: 8) {
-            Text(hasVoice
-                 ? "Matches play aloud automatically. Recognition is experimental and can be wrong."
-                 : "No installed voice for " + Languages.name(settings.listener) + ". Matches appear as text only. Recognition can be wrong.")
-            Label("Camera frames stay on this device.", systemImage: "lock.fill")
-            if Media.isSimulator { Text("Live signing needs a physical camera.") }
-        }.font(.subheadline).foregroundStyle(Palette.subtle)
-            .fixedSize(horizontal: false, vertical: true)
+        .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 8)
 
         if !camera.status.isEmpty || !problem.isEmpty {
             Label(problem.isEmpty ? camera.status : problem, systemImage: "exclamationmark.circle")
@@ -166,6 +177,48 @@ struct ReplyView: View {
         Button(action: start) {
             Label("Start camera", systemImage: "camera.fill")
         }.buttonStyle(ActionStyle()).disabled(Media.isSimulator)
+
+        VStack(alignment: .leading, spacing: 6) {
+            if Media.isSimulator { Text("Live signing needs a physical camera.") }
+            Label("Camera frames stay on this device.", systemImage: "lock.fill")
+            if checkedLanguage == settings.listener && !voiceAvailable {
+                Text("No installed voice for " + Languages.name(settings.listener) + ". Matches appear as text only.")
+            } else {
+                Text("Matches play aloud when a voice is available.")
+            }
+            Text("Recognition is experimental. Check each match.")
+        }.font(.subheadline).foregroundStyle(Palette.subtle)
+            .fixedSize(horizontal: false, vertical: true)
+        Divider()
+        Button(action: startDemo) {
+            HStack(spacing: 12) {
+                Image(systemName: "play.circle.fill").font(.title)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Try sign to voice demo").font(.headline)
+                    Text("Five signs, then a spoken sentence").font(.subheadline).foregroundStyle(Palette.subtle)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.subheadline)
+            }
+            .multilineTextAlignment(.leading).foregroundStyle(Palette.teal)
+            .frame(minHeight: 52).contentShape(Rectangle())
+        }
+        .buttonStyle(PressureStyle()).accessibilityIdentifier("reply.demo")
+        .accessibilityLabel("Try sign to voice demo")
+        .accessibilityHint("Watch five sample signs with the camera off, then hear the sentence.")
+        Divider()
+        Button { step = .reference } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Watch the signs", systemImage: "hand.raised").font(.headline).foregroundStyle(Palette.teal)
+                Text(SignMatcher.vocabulary.joined(separator: "  ·  "))
+                    .font(.subheadline).foregroundStyle(Palette.subtle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .multilineTextAlignment(.leading).contentShape(Rectangle())
+        }
+        .buttonStyle(PressureStyle()).accessibilityIdentifier("reply.reference")
+        .accessibilityHint("Opens seven examples with the camera off.")
     }
 
     private func start() {
@@ -188,6 +241,17 @@ struct ReplyView: View {
             } else { ProgressView().tint(.white) }
         }
         .frame(maxWidth: .infinity).frame(height: 270)
+        .overlay {
+            if camera.image != nil && !camera.status.hasPrefix("Tracking") {
+                VStack(spacing: 6) {
+                    Ellipse().strokeBorder(.white.opacity(0.85), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                        .frame(width: 72, height: 90)
+                    Capsule().fill(.white.opacity(0.7)).frame(width: 158, height: 2)
+                }
+                .shadow(radius: 2).offset(y: -40)
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 24))
         .accessibilityElement(children: .ignore).accessibilityLabel("Camera preview")
 
@@ -198,7 +262,15 @@ struct ReplyView: View {
                     AccessibilityNotification.Announcement(status).post()
                 }
             }
-        Button("Stop camera") { camera.clear() }.buttonStyle(ActionStyle())
+        Pair {
+            Button("Stop camera") { camera.clear() }.buttonStyle(ActionStyle())
+        } second: {
+            Button("Type instead") {
+                camera.clear()
+                replyID = UUID()
+                step = .type
+            }.buttonStyle(ActionStyle(filled: false))
+        }
     }
 
     private var typeButton: some View {
@@ -208,7 +280,7 @@ struct ReplyView: View {
     }
 
     private var backButton: some View {
-        Button { matching?.cancel(); matching = nil; replyID = UUID(); step = .sign } label: {
+        Button { editing = false; cancelSample(); replyID = UUID(); step = .sign } label: {
             Text("Back to signing").font(.headline).foregroundStyle(Palette.teal)
                 .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
         }
@@ -216,14 +288,14 @@ struct ReplyView: View {
 
     @ViewBuilder private var editor: some View {
         context
-        MessageField(prompt: "Your reply", text: $draft, limit: 160)
+        MessageField(prompt: "Your reply", text: $draft, limit: 160, focused: $editing)
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         LanguagePicker(selection: $replyLanguage)
-        let language = replyLanguage == "auto" ? Languages.detect(text) : replyLanguage
-        let canSpeak = !text.isEmpty && ReadAloud.voice(language) != nil
+        let language = voiceLanguage
+        let canSpeak = !text.isEmpty && checkedLanguage == language && voiceAvailable
         if !text.isEmpty && language == "und" {
             Text("Choose a language for speech or show your reply as text.").foregroundStyle(Palette.subtle)
-        } else if !text.isEmpty && !canSpeak {
+        } else if !text.isEmpty && checkedLanguage == language && !canSpeak {
             Text("No installed voice for " + Languages.name(language) + ". You can still show your reply.")
                 .font(.subheadline).foregroundStyle(Palette.subtle)
         }
@@ -235,25 +307,31 @@ struct ReplyView: View {
                 .buttonStyle(ActionStyle()).disabled(!canSpeak)
         }
         Text("Quick replies").font(.headline).accessibilityAddTraits(.isHeader)
-        ChoiceGrid(choices: Phrase.replies) { draft = $0 }
+        PhraseList(choices: Phrase.replies) { draft = $0 }
     }
 
     private func send(sign: String?, text: String, language: String, speak: Bool) {
+        editing = false
         demo = false
         step = .result(sign: sign, text: text, language: language)
         reply(replyID, sign ?? "", text)
-        if speak && ReadAloud.voice(language) != nil { audio.speak(text, code: language) }
+        if speak { audio.speak(text, code: language) }
     }
 
     @ViewBuilder private func result(sign: String?, text: String, language: String) -> some View {
+        context
         if let sign {
-            Label((demo ? "Demo · Camera off · " : "Possible match · ") + sign, systemImage: "hand.raised.fill")
+            Label(demo ? "Demo · Camera off · 5 signs" : "Possible match · " + sign, systemImage: "hand.raised.fill")
                 .font(.headline).foregroundStyle(Palette.teal)
         }
-        Text(text).font(.largeTitle.bold()).textSelection(.enabled)
+        Text(text).font(.system(.largeTitle, design: .rounded, weight: .bold)).textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 16)
+            .accessibilityIdentifier("reply.message")
+        if demo {
+            Button(action: startDemo) { Label("Replay signs", systemImage: "arrow.counterclockwise") }
+                .buttonStyle(ActionStyle(filled: false)).accessibilityIdentifier("reply.replay")
+        }
 
         if audio.active {
             Button { audio.stop() } label: {
@@ -263,14 +341,22 @@ struct ReplyView: View {
             if !audio.status.isEmpty {
                 Text(audio.status).font(.subheadline).foregroundStyle(Palette.subtle)
             }
-            if ReadAloud.voice(language) != nil {
+            if checkedLanguage == language && voiceAvailable {
                 Button { audio.speak(text, code: language) } label: {
-                    Label("Speak", systemImage: "speaker.wave.2.fill")
+                    Label("Speak again", systemImage: "speaker.wave.2.fill")
                 }.buttonStyle(ActionStyle(filled: false))
-            } else {
+            } else if checkedLanguage == language || language == "und" {
                 Label("Text only · " + Languages.name(language), systemImage: "speaker.slash")
                     .font(.subheadline).foregroundStyle(Palette.subtle)
             }
+        }
+        if sign != nil {
+            Button("Type instead") {
+                audio.stop()
+                replyID = UUID()
+                draft = ""
+                step = .type
+            }.buttonStyle(ActionStyle(filled: false))
         }
         Pair {
             Button(sign == nil ? "Edit reply" : "Sign again") {
@@ -294,8 +380,8 @@ private struct SignExamples: View {
                 ForEach(SignMatcher.vocabulary, id: \.self) { name in Text(name).tag(name) }
             }.pickerStyle(.menu).labelsHidden().frame(minHeight: 44).accessibilityLabel("Example sign")
         }.sensoryFeedback(.selection, trigger: word)
-        if let cue = Phrase.dictionaryCue(word) {
-            SignPreview(cue: cue).id(word)
+        if let phrase = Phrase.translate(word) {
+            SignPreview(phrase: phrase).id(word)
         } else {
             Text("This example is unavailable. Try a different sign.")
         }
@@ -305,50 +391,92 @@ private struct SignExamples: View {
 }
 
 private struct SignPreview: View {
-    let cue: Phrase.Cue
+    let phrase: Phrase
     var automatic = false
     var finished: (() -> Void)? = nil
     @Environment(\.scenePhase) private var phase
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.dynamicTypeSize) private var size
     @State private var start: Date?
     @State private var elapsed = 0.0
+    @State private var speed = 1.0
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: start == nil)) { tick in
             let time = position(at: tick.date)
-            SigningCharacter(cue: cue, previous: nil, elapsed: time, playbackTime: time)
-                .frame(maxWidth: .infinity).frame(height: 235)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 24))
-                .onChange(of: time) { _, value in
-                    if value >= cue.duration, start != nil {
-                        elapsed = cue.duration
-                        start = nil
-                        finished?()
+            let state = phrase.position(at: time / phrase.duration)
+            let index = phrase.cues.firstIndex(of: state.cue) ?? 0
+            let title = state.cue.label.prefix(1).uppercased() + state.cue.label.dropFirst()
+            VStack(spacing: 12) {
+                SigningCharacter(cue: state.cue, previous: state.previous,
+                                 elapsed: time - state.cue.start, playbackTime: time)
+                    .aspectRatio(704.0 / 748.0, contentMode: .fit)
+                    .frame(maxWidth: .infinity, alignment: .bottom)
+                    .containerRelativeFrame(.vertical) { height, _ in
+                        // Keep the hands, current cue and scrubber together in a short sheet.
+                        let controls: CGFloat = automatic ? 260 : 300
+                        return min(horizontal == .regular ? 430 : 360, max(240, height - controls))
+                    }
+                    .background { SignBackdrop() }
+                    .padding(.horizontal, size.isAccessibilitySize ? -16 : -24)
+                HStack(spacing: 12) {
+                    Text(title).font(.system(.title2, design: .rounded, weight: .semibold))
+                    if phrase.cues.count > 1 {
+                        Text("\(index + 1) of \(phrase.cues.count)").font(.subheadline.monospacedDigit())
+                            .foregroundStyle(Palette.subtle)
                     }
                 }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Indian Sign Language example for " + cue.label)
-        .onAppear { if automatic { start = Date() } }
-
-        Button {
-            if start != nil {
-                pause()
-            } else {
-                if elapsed >= cue.duration { elapsed = 0 }
-                start = Date()
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("reply.currentSign")
+                HStack(spacing: 8) {
+                    Button {
+                        if start != nil { pause() }
+                        else {
+                            if elapsed >= phrase.duration { elapsed = 0 }
+                            start = Date()
+                        }
+                    } label: {
+                        Image(systemName: start != nil ? "pause.fill" : (elapsed >= phrase.duration ? "arrow.counterclockwise" : "play.fill"))
+                            .font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(start != nil ? "Pause" : (elapsed >= phrase.duration ? "Replay" : "Play sign"))
+                    .accessibilityIdentifier("reply.reference.play")
+                    Slider(value: Binding(get: { time }, set: { value in
+                        start = nil
+                        elapsed = min(value, phrase.duration - 0.01)
+                    }), in: 0...phrase.duration)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Sign position")
+                    .accessibilityValue("Sign \(index + 1) of \(phrase.cues.count)")
+                    Button {
+                        if start != nil {
+                            let now = Date()
+                            elapsed = position(at: now)
+                            start = now
+                        }
+                        speed = speed == 1 ? 0.75 : (speed == 0.75 ? 0.5 : 1)
+                    } label: {
+                        Text(speed == 1 ? "1×" : speed == 0.75 ? "0.75×" : "0.5×")
+                            .font(.subheadline.bold()).fixedSize().padding(.horizontal, 10)
+                            .frame(minWidth: 52, minHeight: 44).background(Palette.tint, in: Capsule())
+                    }
+                    .accessibilityLabel("Change sign speed").accessibilityValue("\(speed.formatted()) times")
+                }.foregroundStyle(Palette.teal).buttonStyle(PressureStyle())
             }
-        } label: {
-            let finished = elapsed >= cue.duration
-            Label(start != nil ? "Pause" : (finished ? "Replay" : "Play sign"),
-                  systemImage: start != nil ? "pause.fill" : (finished ? "arrow.counterclockwise" : "play.fill"))
+            .onChange(of: time) { _, value in
+                if value >= phrase.duration, start != nil {
+                    elapsed = phrase.duration
+                    start = nil
+                    finished?()
+                }
+            }
         }
-        .buttonStyle(ActionStyle())
-        .accessibilityIdentifier("reply.reference.play")
+        .onAppear { if automatic { start = Date() } }
         .onChange(of: phase) { _, value in if value != .active { pause() } }
     }
 
     private func position(at now: Date) -> Double {
-        min(cue.duration, elapsed + max(0, start.map { now.timeIntervalSince($0) } ?? 0))
+        min(phrase.duration, elapsed + max(0, start.map { now.timeIntervalSince($0) * speed } ?? 0))
     }
 
     private func pause() {

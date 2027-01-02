@@ -29,11 +29,11 @@ enum Palette {
     static let teal = Color(light: 0x006D67, dark: 0x74E3D1)
     static let solid = Color(rgb: 0x006D67)
     static let mist = Color(light: 0xD8F1EC, dark: 0x1D4546)
-    static let paper = Color(light: 0xF5FAFA, dark: 0x0D1B20)
-    static let surface = Color(light: 0xFFFFFF, dark: 0x1B3038)
-    static let halo = Color(light: 0xFFFFFF, dark: 0x365860)
-    static let primary = LinearGradient(colors: [Color(rgb: 0x00786F), Color(rgb: 0x00645F)],
-                                        startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let paper = Color(light: 0xFFFFFF, dark: 0x101C20)
+    static let sky = Color(light: 0xE5F6F3, dark: 0x142E32)
+    static let ripple = Color(light: 0x60C7B6, dark: 0x47AFA0).opacity(0.13)
+    static let tint = Color(light: 0xE5F5F2, dark: 0x1D4042)
+    static let field = Color(light: 0xF1F7F6, dark: 0x192D31)
 }
 
 /// Only applies to controls, never to recorded motion or the seek position.
@@ -57,15 +57,11 @@ struct ActionStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .multilineTextAlignment(.center)
-            .foregroundStyle(filled ? Color.white : Palette.teal)
             .padding(.horizontal, 7).padding(.vertical, 9)
             .frame(maxWidth: .infinity, minHeight: height)
-            .background {
-                if filled { Palette.primary } else { Palette.mist }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: height / 2, style: .continuous))
-            .shadow(color: Palette.teal.opacity(filled ? 0.18 : 0), radius: 7, y: 5)
-            .opacity(!enabled ? 0.54 : configuration.isPressed ? 0.8 : 1)
+            .background(enabled ? (filled ? Palette.solid : Palette.tint) : Palette.field, in: Capsule())
+            .foregroundStyle(enabled ? (filled ? Color.white : Palette.teal) : Palette.subtle)
+            .opacity(configuration.isPressed ? 0.8 : 1)
             .scaleEffect(configuration.isPressed && !reduced ? 0.98 : 1)
             .animation(reduced ? nil : .smooth(duration: 0.18), value: configuration.isPressed)
             .contentShape(Rectangle())
@@ -83,28 +79,30 @@ struct CircleControl: View {
                 .foregroundStyle(Palette.ink)
                 .contentTransition(.symbolEffect(.replace))
                 .animation(reduced ? nil : .smooth(duration: 0.18), value: icon)
-                .frame(width: 40, height: 40).crystal(Circle(), interactive: true)
-                .frame(width: 44, height: 44).contentShape(Rectangle())
+                .frame(width: 44, height: 44).background(Palette.field, in: Circle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressureStyle()).accessibilityLabel(name).help(name)
     }
 }
 
-struct ChoiceGrid: View {
+struct PhraseList: View {
     let choices: [String]
     let select: (String) -> Void
-    @Environment(\.dynamicTypeSize) private var size
-
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: size.isAccessibilitySize ? 1 : 2), spacing: 8) {
+        VStack(spacing: 0) {
             ForEach(choices, id: \.self) { choice in
                 Button { select(choice) } label: {
-                    Text(choice).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
-                        .foregroundStyle(Palette.teal).padding(8)
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Palette.teal.opacity(0.16)))
+                    HStack(spacing: 12) {
+                        Text(choice).font(.body.weight(.medium)).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.up.left").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Palette.teal).accessibilityHidden(true)
+                    }
+                    .padding(.vertical, 8).frame(minHeight: 50).contentShape(Rectangle())
                 }.buttonStyle(PressureStyle())
+                if choice != choices.last { Divider() }
             }
         }
     }
@@ -123,9 +121,9 @@ struct Panel<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 15) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 12) {
-                    Text(title).font(.system(.title2, design: .rounded, weight: .bold))
+                    Text(title).font(.system(.title, design: .rounded, weight: .bold))
                         .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
                     CircleControl(icon: "xmark", name: "Close") { dismiss() }
@@ -133,8 +131,8 @@ struct Panel<Content: View>: View {
                 }
                 content
             }
-            .frame(maxWidth: 530, alignment: .leading)
-            .padding(.horizontal, size.isAccessibilitySize ? 14 : 20).padding(.top, 16).padding(.bottom, 26)
+            .frame(maxWidth: 560, alignment: .leading)
+            .padding(.horizontal, size.isAccessibilitySize ? 16 : 24).padding(.top, 24).padding(.bottom, 32)
             .frame(maxWidth: .infinity)
         }
 
@@ -200,47 +198,33 @@ struct ArtworkView: View {
 }
 
 
-extension View {
-    func crystal<S: Shape>(_ shape: S, interactive: Bool = false) -> some View {
-        modifier(ControlGlass(shape: shape, interactive: interactive))
-    }
-}
-
-private struct ControlGlass<S: Shape>: ViewModifier {
-    let shape: S
-    let interactive: Bool
-    @Environment(\.accessibilityReduceTransparency) private var solid
-    @Environment(\.accessibilityReduceMotion) private var reduced
-
-    @ViewBuilder func body(content: Content) -> some View {
-        if solid {
-            content.background(Palette.surface, in: shape)
-                .overlay(shape.stroke(Palette.subtle.opacity(0.45)).allowsHitTesting(false))
-        } else if #available(iOS 26, macOS 26, *) {
-            content.glassEffect(interactive && !reduced ? .regular.interactive() : .regular, in: shape)
-        } else {
-            content.background(.regularMaterial, in: shape)
-        }
-    }
-}
-
 struct Wordmark: View {
     var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "waveform.circle.fill").foregroundStyle(Palette.teal)
-            Text("Awaaz")
-        }.font(.system(.title2, design: .rounded, weight: .bold)).lineLimit(1).minimumScaleFactor(0.65)
+        HStack(spacing: 8) {
+            Image(systemName: "waveform").foregroundStyle(Palette.teal)
+            Text("Awaaz").fontDesign(.rounded).lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .font(.title.weight(.bold))
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Awaaz")
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
-struct Sky: View {
+struct SignBackdrop: View {
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(light: 0xD2F1EF, dark: 0x12383B), Color(light: 0xF6FBF8, dark: 0x0E2026), Palette.paper],
-                           startPoint: .topLeading, endPoint: .bottom)
-            RadialGradient(colors: [Color(light: 0xFFE3CB, dark: 0x382C32).opacity(0.85), .clear],
-                           center: .trailing, startRadius: 0, endRadius: 390)
-        }.ignoresSafeArea()
+        GeometryReader { geo in
+            let diameter = min(geo.size.width, geo.size.height) * 1.14
+            ZStack {
+                Circle().fill(Palette.ripple).frame(width: diameter * 1.32, height: diameter * 1.32)
+                Circle().fill(Palette.ripple).frame(width: diameter, height: diameter)
+            }
+            .position(x: geo.size.width / 2, y: geo.size.height * 0.8)
+        }
+        .background(Palette.sky)
+        .clipped()
+        .accessibilityHidden(true)
     }
 }
 

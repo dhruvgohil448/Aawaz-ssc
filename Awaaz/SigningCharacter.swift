@@ -49,7 +49,7 @@ private struct Joint {
 private struct Painter {
     var context: GraphicsContext
     private let skin = Color(rgb: 0xE99561)
-    private let shade = Color(rgb: 0x8A4024)
+    private let shade = Color(rgb: 0x70351F)
     private let sleeve = [0x063842, 0x086165, 0x09827B, 0x35A49A]
     private let cuff = [0x064049, 0x0B625E, 0x26887E]
     private let palm = [0xB85D32, 0xDF8148, 0xEF995C, 0xFFC18D]
@@ -184,7 +184,7 @@ private struct Painter {
             Gradient(colors: [Color(rgb: 0xFFB980), skin, Color(rgb: 0xB96030)]),
             center: hand[0].toward(hand[9], 0.68).point, startRadius: 4, endRadius: 82 * size)
         context.stroke(shape, with: .color(shade.opacity(0.75)),
-                       style: StrokeStyle(lineWidth: 27 * size, lineJoin: .round))
+                       style: StrokeStyle(lineWidth: 28 * size, lineJoin: .round))
         context.fill(shape, with: light)
         context.fill(surface, with: light)
         for base in order where hand[base+2].depth <= depth + 8 {
@@ -195,7 +195,7 @@ private struct Painter {
     private mutating func finger(_ hand: [Joint], base: Int, scale: CGFloat, dorsal: CGFloat) {
         let points = hand[base...base+3].map(\.point)
         let width: CGFloat = (base == 1 ? 21 : base == 17 ? 13 : 15.5) * scale
-        line(points, width: width + 2.7, color: shade.opacity(0.93))
+        line(points, width: width + 3.7, color: shade.opacity(0.93))
         line(points, width: width, color: skin)
         for j in 0..<3 {
             tube(points[j], points[j+1], width: width * (1 - 0.055 * CGFloat(j)), colors: palm)
@@ -208,7 +208,7 @@ private struct Painter {
         let alignment = ((points[2].x - points[0].x) * dx + (points[2].y - points[0].y) * dy) / length
         let visibility = dorsal * min(1, max(0, alignment / 22)) * min(1, (length - 3) / 9)
         let nail = hand[base + 3].toward(hand[base + 2], min(0.6, 8 / length)).point
-        line([nail, points[3]], width: width * 0.49, color: Color(rgb: 0xFFDFC2).opacity(visibility * 0.64))
+        line([nail, points[3]], width: width * 0.54, color: Color(rgb: 0xFFDFC2).opacity(visibility * 0.64))
     }
 }
 
