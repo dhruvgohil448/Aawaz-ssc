@@ -19,7 +19,7 @@ Keep camera, microphone and [speech usage descriptions](https://developer.apple.
 
 ## Before distribution
 
-Run `bash Tests/check-bundle.sh /path/to/Awaaz.xcarchive` on each Release archive. It compares the motion files, credits and phrasebook, checks PNG dimensions and alpha, validates privacy and permission keys, and flags unexpected embedded models and library paths. This check does not sign, upload or validate an App Store submission.
+Run `swift Tools/Awaaz.swift verify /path/to/Awaaz.xcarchive` on each Release archive. It compares the motion files, credits and phrasebook, checks PNG dimensions and alpha, validates privacy and permission keys, and flags unexpected embedded models and library paths. This check does not sign, upload or validate an App Store submission.
 
 The project’s Mac signing override is currently `-` for local builds. Choose a valid distribution team and identity for the final Release archive. The simulator bundle identifier differs from the device and Mac identifier. Keep the device identifier consistent with App Store Connect.
 

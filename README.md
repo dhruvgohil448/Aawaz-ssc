@@ -103,7 +103,7 @@ cd Aawaz-ssc
 open Awaaz.xcodeproj
 ```
 
-Select the **Awaaz** scheme, choose a destination and press **⌘R**. For a physical iPhone or iPad, select your development team under **Signing & Capabilities**. To run directly on a Mac, use `bash Run-Awaaz.command` from the repository root.
+Select the **Awaaz** scheme, choose a destination and press **⌘R**. For a physical iPhone or iPad, select your development team under **Signing & Capabilities**. To build and open the Mac app, run `swift Tools/Awaaz.swift run` from the repository root.
 
 ### Permissions and privacy
 
@@ -128,12 +128,28 @@ Select the **Awaaz** scheme, choose a destination and press **⌘R**. For a phys
 
 Run these checks from the repository root on macOS.
 
-```sh
-bash Tests/run.sh
-bash Tests/playback.sh
+```text
+swift Tools/Awaaz.swift check
+swift Tools/Awaaz.swift playback
 ```
 
 The first suite checks translation, motion continuity, timing, transcript selection and sign matching. The second checks muted narration, pause, resume, speed changes, seeking and interruptions with an installed English voice. Use **⌘U** in Xcode for [UI tests](Tests/UI/AwaazUITests.swift). Live microphone and camera behavior requires physical-device testing. See the [release checklist](Docs/Submission.md).
+
+The [Swift runner](Tools/Awaaz.swift) calls Xcode and macOS command-line tools directly. Use `swift Tools/Awaaz.swift test mac` or replace `mac` with one or more simulator UUIDs. Append `--only=testCameraFreeDemo` to run just the sign-to-voice demo. Logs and Xcode results go under `.build/QA-…`. Use `swift Tools/Awaaz.swift release` to build and inspect an unsigned iOS app, or `swift Tools/Awaaz.swift verify PATH` to inspect an existing app or archive.
+
+## Preparing reference motion
+
+The [offline Swift importer](Tools/PrepareMotion.swift) uses Apple Vision, AVFoundation and ImageIO on a Mac. It accepts unmirrored recordings of a single signer facing the camera, animated image references, and still photos for letters. Keep the reference files outside the app. Use the filenames from the [dictionary](Awaaz/Media/Signs/dictionary.json) and uppercase letter names.
+
+```text
+swift Tools/PrepareMotion.swift Signs .build/References/Signs/hello.webp
+swift Tools/PrepareMotion.swift Letters .build/References/Letters/A.jpg
+swift Tools/Awaaz.swift check-vision
+```
+
+The original recordings are not required to build the app. Supply them locally for these examples. The importer writes 44 joints per frame to `.build/Vision/Signs` or `.build/Vision/Letters`. It samples movies at 21 frames per second and reads each frame of animated references. Vision provides 2D coordinates, so the depth channel is zero. Inspect finger contacts, crossed hands and occlusions carefully.
+
+`check-vision` overlays all staged tracks onto a separate copy of the library, updates its dictionary frame counts and runs the offline suite. Review that copy with a fluent ISL signer before adopting any changes. The bundled poses remain the original adaptations prepared with MediaPipe. Neither building nor running Awaaz requires MediaPipe, Python or a network connection.
 
 ## Credits and usage
 
