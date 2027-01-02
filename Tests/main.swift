@@ -245,11 +245,12 @@ for text in ["Call me", "I’m fine", "Help me", "Yes", "No"] {
 }
 precondition(Languages.detect("1.5") == "zxx")
 
-precondition(SignMatcher.demoSentence(code: "en") == "Hello! I need water. Thank you.")
-precondition(SignMatcher.demoSentence(code: "hi") == "नमस्ते! मुझे पानी चाहिए. धन्यवाद.")
+precondition(SignMatcher.demoPhrase.cues.count == 10)
+precondition(SignMatcher.demoSentence(code: "en") == SignMatcher.demoPhrase.text)
+precondition(SignMatcher.demoSentence(code: "hi") == "नमस्ते! मुझे मदद चाहिए। अस्पताल कहाँ है? मुझे दवा चाहिए। धन्यवाद।")
 for code in Languages.rows.keys {
     precondition(SignMatcher.demoSentence(code: code) != nil, "Missing demo for \(code)")
 }
 precondition(SignMatcher.demoSentence(code: "zz") == nil)
 precondition(SignMatcher.match(SignMatcher.reference("Need")) == nil)
-print("Passed five-sign demo and live vocabulary isolation", SignMatcher.demoPhrase.duration)
+print("Passed ten-sign demo and live vocabulary isolation", SignMatcher.demoPhrase.duration)

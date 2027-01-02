@@ -44,9 +44,8 @@ enum SignMatcher {
 
     private static let templates = vocabulary.map { ($0, reference($0)) }
 
-    // The guided sample has two extra dictionary signs. Keep them out of
-    // live recognition and retain them as distractors for camera input.
-    private static let sampleTemplates = ["I", "Need"].map { ($0, reference($0)) }
+    // Extra dictionary signs remain distractors during live recognition.
+    private static let sampleTemplates = ["I", "Need", "Help", "Hospital", "Where", "Medicine"].map { ($0, reference($0)) }
     private static let distractors: [[SignFrame]] = {
         let known = Set((vocabulary + sampleTemplates.map(\.0)).map { $0.lowercased() })
         return Phrase.dictionaryWords.filter { !known.contains($0) }.map(reference).filter { $0.count >= 6 }
@@ -58,22 +57,26 @@ enum SignMatcher {
         match(frames, guided: false)
     }
 
-    static let demoPhrase = Phrase.translate("Hello! I need water. Thank you.")!
+    static let demoPhrase = Phrase.translate("Hello! I need help. Where is the hospital? I need medicine. Thank you.")!
 
     // Compare isolated tracks, not a continuous camera utterance. Only speak
     // the phrasebook translation if the entire sequence was recognized.
     static func demoSentence(code: String) -> String? {
-        var matches = [String]()
         for cue in demoPhrase.cues {
-            guard !Task.isCancelled, let word = match(reference(cue.label), guided: true) else { return nil }
-            matches.append(word)
+            guard !Task.isCancelled, let word = match(reference(cue.label), guided: true),
+                  word.lowercased() == cue.label.lowercased() else { return nil }
         }
-        guard matches == ["Hello", "I", "Water", "Need", "Thank you"],
-              let greeting = translation("Hello", code: code),
-              let request = translation("I need water", code: code),
+        guard let greeting = translation("Hello", code: code),
+              let need = translation("I need %", code: code),
+              let help = translation("help", code: code),
+              let question = translation("Where is the hospital", code: code),
+              let medicine = translation("medicine", code: code),
               let thanks = translation("Thank you", code: code) else { return nil }
-        let stop = code == "ur" ? "۔" : "."
-        return greeting + "! " + request + stop + " " + thanks + stop
+        let stop = code == "ur" ? "۔" : (["hi","mr","bn","as","ne","pa","or"].contains(code) ? "।" : ".")
+        return [greeting + "!", need.replacingOccurrences(of: "%", with: help) + stop,
+                question + (code == "ur" ? "؟" : "?"),
+                need.replacingOccurrences(of: "%", with: medicine) + stop,
+                thanks + stop].joined(separator: " ")
     }
 
     private static func match(_ frames: [SignFrame], guided: Bool) -> String? {

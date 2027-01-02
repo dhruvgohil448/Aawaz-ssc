@@ -19,7 +19,7 @@ Simulator screenshots from iPhone 17 Pro and iPad Pro 11-inch (M5), running iOS 
 | Privacy | [<img src="iPhone/Privacy.png" width="138" alt="Privacy on iPhone">](iPhone/Privacy.png) | [<img src="iPad/Privacy.png" width="206" alt="Privacy on iPad">](iPad/Privacy.png) |
 | Sign to voice | [<img src="iPhone/Signing.png" width="138" alt="Sign to voice on iPhone">](iPhone/Signing.png) | [<img src="iPad/Signing.png" width="206" alt="Sign to voice on iPad">](iPad/Signing.png) |
 | Sign examples | [<img src="iPhone/Examples.png" width="138" alt="Sign examples on iPhone">](iPhone/Examples.png) | [<img src="iPad/Examples.png" width="206" alt="Sign examples on iPad">](iPad/Examples.png) |
-| Five-sign demo | [<img src="iPhone/Demo.png" width="138" alt="Five-sign demo on iPhone">](iPhone/Demo.png) | [<img src="iPad/Demo.png" width="206" alt="Five-sign demo on iPad">](iPad/Demo.png) |
+| Ten-sign demo | [<img src="iPhone/Demo.png" width="138" alt="Ten-sign demo on iPhone">](iPhone/Demo.png) | [<img src="iPad/Demo.png" width="206" alt="Ten-sign demo on iPad">](iPad/Demo.png) |
 | Spoken result | [<img src="iPhone/Spoken.png" width="138" alt="Spoken result on iPhone">](iPhone/Spoken.png) | [<img src="iPad/Spoken.png" width="206" alt="Spoken result on iPad">](iPad/Spoken.png) |
 | Type a reply | [<img src="iPhone/TypeReply.png" width="138" alt="Type a reply on iPhone">](iPhone/TypeReply.png) | [<img src="iPad/TypeReply.png" width="206" alt="Type a reply on iPad">](iPad/TypeReply.png) |
 | Reply result | [<img src="iPhone/ReplyResult.png" width="138" alt="Reply result on iPhone">](iPhone/ReplyResult.png) | [<img src="iPad/ReplyResult.png" width="206" alt="Reply result on iPad">](iPad/ReplyResult.png) |
@@ -29,7 +29,7 @@ Simulator screenshots from iPhone 17 Pro and iPad Pro 11-inch (M5), running iOS 
 
 ## Playback
 
-Select **Sign → Try sign to voice demo**. The five recorded signs take about nine seconds at 1×. Each sign has a label and sequence number. Pause or drag the timeline to examine a pose. The result appears after the final sign. A matching installed voice speaks the sentence in the selected listener language. The demo uses isolated dictionary tracks and does not test continuous camera recognition.
+Select **Sign → Try sign to voice demo**. The ten signs take about 18 seconds at 1×. Each sign has a label and sequence number. Pause or drag the timeline to examine a pose. The result appears after the final sign. A matching installed voice speaks the message in the selected listener language. The demo uses isolated dictionary tracks and does not test continuous camera recognition.
 
 The conversation player uses the default Apple speaking rate at 1×. Speech and signing use the same playback multiplier. They can finish at different times because spoken language and ISL have different word order and duration.
 

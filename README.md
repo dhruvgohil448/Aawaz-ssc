@@ -45,15 +45,15 @@ Use the speaker button to enable narration when a matching system voice is insta
 
 1. Choose **Sign** under the player, or **Sign to voice · Camera or demo** from speech input.
 2. Select the listener’s language and tap **Try sign to voice demo**.
-3. Watch **Hello → I → Water → Need → Thank you**. Pause, scrub or change the speed to study the hand shapes. After the last sign, Awaaz displays **“Hello! I need water. Thank you.”** in the listener’s language and reads it aloud if a matching local voice is installed.
+3. Watch ten signs over about 18 seconds at 1×. Pause, scrub or change the speed to study the hand shapes. After the last sign, Awaaz displays **“Hello! I need help. Where is the hospital? I need medicine. Thank you.”** in the listener’s language and reads it aloud if a matching local voice is installed.
 
 <p align="center">
   <img src="Docs/Flow/iPhone/Signing.png" width="30%" alt="Sign to voice screen with the listener language and demo button">
   <img src="Docs/Flow/iPhone/Demo.png" width="30%" alt="Mira performing a sample gesture with the camera off">
-  <img src="Docs/Flow/iPhone/Spoken.png" width="30%" alt="The five-sign demo displays the complete sentence">
+  <img src="Docs/Flow/iPhone/Spoken.png" width="30%" alt="The ten-sign demo displays the complete message">
 </p>
 
-The demo matches five pre-segmented dictionary tracks using the same distance calculation as the camera, with two extra templates for I and Need. These templates are confined to the demo. The camera still recognizes one supported sign at a time.
+The demo matches ten individual dictionary recordings using the same distance calculation as the camera. The extra signs are confined to the demo. The camera still recognizes one supported sign at a time.
 
 ## Live conversations
 
@@ -61,7 +61,7 @@ The demo matches five pre-segmented dictionary tracks using the same distance ca
 | --- | --- |
 | Speak a sentence | Choose **Speak**, select a local speech language, start listening and tap **Done** when finished. |
 | Type or correct a sentence | Choose **Type instead** or **Type**, enter the sentence and tap **Show signs**. Use the pencil to edit a message. |
-| Sign a reply | Open **Sign**, select **Watch the signs** to practise, then go back and tap **Start camera**. Keep your face and shoulders visible. Start with your right hand lowered, sign once, then lower it again. Keep your other hand out of frame. |
+| Sign a reply | Open **Sign**, select **Examples** to practise, then go back and tap **Start camera**. Keep your face and shoulders visible. Start with your right hand lowered, sign once, then lower it again. Keep your other hand out of frame. |
 | Reply without the camera | Choose **Type a reply**, then **Show text** or **Speak**. |
 | Start over | Use the trash button and confirm **Clear conversation** to return to the greeting. |
 

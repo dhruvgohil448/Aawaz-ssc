@@ -52,7 +52,6 @@ struct ReplyView: View {
                     viewfinder
                 } else {
                     setup
-                    typeButton
                 }
             case .demo:
                 Label("Sample motion · Camera off", systemImage: "video.slash")
@@ -148,7 +147,6 @@ struct ReplyView: View {
     }
 
     @ViewBuilder private var setup: some View {
-        context
         SelectionRow(title: "Listener", symbol: "speaker.wave.2") {
             Picker("Listener’s language", selection: $settings.listener) {
                 ForEach(Languages.options.filter { Languages.rows[$0.0] != nil }, id: \.0) { code, name in
@@ -159,13 +157,13 @@ struct ReplyView: View {
         }
         .sensoryFeedback(.selection, trigger: settings.listener)
 
-        VStack(spacing: 12) {
-            Image(systemName: "hand.raised.fill").font(.largeTitle).foregroundStyle(Palette.teal)
-                .frame(width: 84, height: 84).background(Palette.tint, in: Circle())
-                .accessibilityHidden(true)
-            Text("Sign once with your right hand")
+        VStack(spacing: 14) {
+            HandDetail()
+                .frame(width: 132, height: 132)
+                .background(Palette.tint).clipShape(Circle()).accessibilityHidden(true)
+            Text(Media.isSimulator ? "Camera-free demo" : "Sign once with your right hand")
                 .font(.system(.title3, design: .rounded, weight: .semibold))
-            Text("Keep your face and shoulders in view. Start and finish with your hand lowered. Keep your other hand out of frame.")
+            Text(Media.isSimulator ? "Watch ten signs, then hear the message." : "Lower your hand when you finish.")
                 .font(.subheadline).foregroundStyle(Palette.subtle)
         }
         .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 8)
@@ -174,51 +172,55 @@ struct ReplyView: View {
             Label(problem.isEmpty ? camera.status : problem, systemImage: "exclamationmark.circle")
                 .foregroundStyle(Palette.teal).fixedSize(horizontal: false, vertical: true)
         }
-        Button(action: start) {
-            Label("Start camera", systemImage: "camera.fill")
-        }.buttonStyle(ActionStyle()).disabled(Media.isSimulator)
+        if checkedLanguage == settings.listener && !voiceAvailable {
+            Label("Text only. No installed voice for " + Languages.name(settings.listener) + ".", systemImage: "speaker.slash")
+                .font(.subheadline).foregroundStyle(Palette.subtle)
+        }
 
-        VStack(alignment: .leading, spacing: 6) {
-            if Media.isSimulator { Text("Live signing needs a physical camera.") }
-            Label("Camera frames stay on this device.", systemImage: "lock.fill")
-            if checkedLanguage == settings.listener && !voiceAvailable {
-                Text("No installed voice for " + Languages.name(settings.listener) + ". Matches appear as text only.")
-            } else {
-                Text("Matches play aloud when a voice is available.")
+        VStack(spacing: 12) {
+            if Media.isSimulator { demoButton }
+            Button(action: start) {
+                Label("Start camera", systemImage: "camera.fill")
+            }.buttonStyle(ActionStyle()).disabled(Media.isSimulator)
+            if !Media.isSimulator { demoButton }
+        }
+        Pair {
+            Button { step = .reference } label: {
+                Label("Examples", systemImage: "hand.raised").font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
             }
-            Text("Recognition is experimental. Check each match.")
-        }.font(.subheadline).foregroundStyle(Palette.subtle)
-            .fixedSize(horizontal: false, vertical: true)
-        Divider()
+            .buttonStyle(PressureStyle()).foregroundStyle(Palette.teal)
+            .accessibilityIdentifier("reply.reference")
+            .accessibilityHint("Opens seven examples with the camera off.")
+        } second: {
+            Button { step = .type } label: {
+                Label("Type a reply", systemImage: "keyboard").font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(PressureStyle()).foregroundStyle(Palette.teal)
+            .accessibilityIdentifier("reply.type")
+        }
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Keep your face and shoulders in view. Start and finish with your right hand lowered. Keep your other hand out of frame.")
+                Text(SignMatcher.vocabulary.joined(separator: " · ")).fontWeight(.medium)
+                Text("Recognition is experimental. Check each match. Camera frames stay on this device.")
+                if Media.isSimulator { Text("Live signing needs a physical camera.") }
+            }.font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Label("Signing tips", systemImage: "info.circle")
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+        }.foregroundStyle(Palette.subtle)
+    }
+
+    private var demoButton: some View {
         Button(action: startDemo) {
-            HStack(spacing: 12) {
-                Image(systemName: "play.circle.fill").font(.title)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Try sign to voice demo").font(.headline)
-                    Text("Five signs, then a spoken sentence").font(.subheadline).foregroundStyle(Palette.subtle)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.subheadline)
-            }
-            .multilineTextAlignment(.leading).foregroundStyle(Palette.teal)
-            .frame(minHeight: 52).contentShape(Rectangle())
+            Label("Try sign to voice demo", systemImage: "play.fill")
         }
-        .buttonStyle(PressureStyle()).accessibilityIdentifier("reply.demo")
-        .accessibilityLabel("Try sign to voice demo")
-        .accessibilityHint("Watch five sample signs with the camera off, then hear the sentence.")
-        Divider()
-        Button { step = .reference } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                Label("Watch the signs", systemImage: "hand.raised").font(.headline).foregroundStyle(Palette.teal)
-                Text(SignMatcher.vocabulary.joined(separator: "  ·  "))
-                    .font(.subheadline).foregroundStyle(Palette.subtle)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .multilineTextAlignment(.leading).contentShape(Rectangle())
-        }
-        .buttonStyle(PressureStyle()).accessibilityIdentifier("reply.reference")
-        .accessibilityHint("Opens seven examples with the camera off.")
+        .buttonStyle(ActionStyle(filled: Media.isSimulator))
+        .accessibilityIdentifier("reply.demo")
+        .accessibilityHint("Watch ten signs with the camera off, then hear the message.")
     }
 
     private func start() {
@@ -319,9 +321,9 @@ struct ReplyView: View {
     }
 
     @ViewBuilder private func result(sign: String?, text: String, language: String) -> some View {
-        context
+        if !demo { context }
         if let sign {
-            Label(demo ? "Demo · Camera off · 5 signs" : "Possible match · " + sign, systemImage: "hand.raised.fill")
+            Label(demo ? "Demo · \(SignMatcher.demoPhrase.cues.count) signs" : "Possible match · " + sign, systemImage: "hand.raised.fill")
                 .font(.headline).foregroundStyle(Palette.teal)
         }
         Text(text).font(.system(.largeTitle, design: .rounded, weight: .bold)).textSelection(.enabled)
@@ -350,7 +352,7 @@ struct ReplyView: View {
                     .font(.subheadline).foregroundStyle(Palette.subtle)
             }
         }
-        if sign != nil {
+        if sign != nil && !demo {
             Button("Type instead") {
                 audio.stop()
                 replyID = UUID()
@@ -359,7 +361,7 @@ struct ReplyView: View {
             }.buttonStyle(ActionStyle(filled: false))
         }
         Pair {
-            Button(sign == nil ? "Edit reply" : "Sign again") {
+            Button(demo ? "Back to signing" : (sign == nil ? "Edit reply" : "Sign again")) {
                 audio.stop()
                 if sign != nil { replyID = UUID() }
                 step = sign == nil ? .type : .sign
